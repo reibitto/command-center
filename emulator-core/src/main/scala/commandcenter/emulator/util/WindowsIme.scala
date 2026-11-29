@@ -17,8 +17,16 @@ object WindowsIme {
     def ImmGetDefaultIMEWnd(hwnd: HWND): HWND
   }
 
+  // JNA's User32 doesn't declare GetFocus
+  private trait FocusUser32 extends StdCallLibrary {
+    def GetFocus(): HWND
+  }
+
   private lazy val imm32: Option[Imm32] =
     if (OS.os == OS.Windows) Try(Native.load("imm32", classOf[Imm32])).toOption else None
+
+  private lazy val focusUser32: Option[FocusUser32] =
+    if (OS.os == OS.Windows) Try(Native.load("user32", classOf[FocusUser32])).toOption else None
 
   private val WM_IME_CONTROL = 0x0283
   private val IMC_GETCONVERSIONMODE = 0x0001
@@ -69,6 +77,13 @@ object WindowsIme {
       true
     }
   }
+
+  // Only valid on the thread that owns the window (e.g. SWT's UI thread); returns 0 elsewhere
+  def focusedWindowHandle: Long =
+    focusUser32
+      .flatMap(lib => Option(lib.GetFocus()))
+      .map(hwnd => Pointer.nativeValue(hwnd.getPointer))
+      .getOrElse(0L)
 
   def windowHandle(component: java.awt.Component): Long =
     Try(Pointer.nativeValue(Native.getComponentPointer(component))).getOrElse(0L)

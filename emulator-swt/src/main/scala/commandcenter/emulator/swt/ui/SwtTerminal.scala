@@ -46,7 +46,8 @@ final case class SwtTerminal(
             // SWT reports letter keys as lowercase characters; Windows virtual-key codes are uppercase
             val virtualKey = if (e.keyCode >= 'a' && e.keyCode <= 'z') e.keyCode - 'a' + 'A' else e.keyCode
             val commandModifier = (e.stateMask & (SWT.CTRL | SWT.ALT | SWT.COMMAND)) != 0
-            if (WindowsIme.resendIfBypassed(terminal.inputBox.handle, virtualKey, commandModifier)) {
+            // Listener runs on SWT's UI thread, which owns the input box, so GetFocus returns its handle
+            if (WindowsIme.resendIfBypassed(WindowsIme.focusedWindowHandle, virtualKey, commandModifier)) {
               suppressedTime = Some(e.time)
               e.doit = false
             }
