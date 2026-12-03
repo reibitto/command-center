@@ -7,9 +7,9 @@ object V {
 
   val decline = "2.6.2"
 
-  val enumeratum = "1.9.8"
+  val enumeratum = "1.9.9"
 
-  val enumeratumCirce = "1.9.8"
+  val enumeratumCirce = "1.9.9"
 
   val fansi = "0.5.1"
 
@@ -37,9 +37,9 @@ object V {
 
   val zio = "2.1.27"
 
-  val zioLogging = "2.5.4"
+  val zioLogging = "2.5.5"
 
-  val zioPrelude = "1.0.0-RC48"
+  val zioPrelude = "1.0.0-RC49"
 
-  val zioProcess = "0.8.1"
+  val zioProcess = "0.8.2"
 }
