@@ -46,11 +46,11 @@ final case class SwingTerminal(
     val icons = AppIcon.sizes.map(size => ImageIO.read(AppIcon.resource(size)))
     frame.setIconImages(icons.asJava)
 
-    if (Taskbar.isTaskbarSupported) {
-      val taskbar = Taskbar.getTaskbar
-      if (taskbar.isSupported(Taskbar.Feature.ICON_IMAGE)) taskbar.setIconImage(icons.last)
-    }
+    // macOS ignores window icons and takes the Dock icon from Taskbar instead.
+    if (Taskbar.isTaskbarSupported && Taskbar.getTaskbar.isSupported(Taskbar.Feature.ICON_IMAGE))
+      Taskbar.getTaskbar.setIconImage(icons.maxBy(_.getWidth))
   }
+
   frame.getContentPane.setLayout(new BorderLayout())
   frame.getRootPane.setBorder(BorderFactory.createMatteBorder(1, 1, 1, 1, CCTheme.default.darkGray))
 

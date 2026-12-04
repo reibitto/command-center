@@ -73,13 +73,12 @@ class RawSwtTerminal(val initialConfig: CCConfig) {
   shell.setText("Command Center")
 
   locally {
-    val icons = AppIcon.sizes.map { size =>
-      val icon = Using.resource(AppIcon.resource(size).openStream())(new Image(display, _))
-      shell.addListener(SWT.Dispose, _ => icon.dispose())
-      icon
-    }
+    val icons = AppIcon.sizes.map(size => Using.resource(AppIcon.resource(size).openStream())(new Image(display, _)))
     shell.setImages(icons.toArray)
+    // SWT images are native resources, so they're released with the shell.
+    shell.addListener(SWT.Dispose, _ => icons.foreach(_.dispose()))
   }
+
   shell.setMinimumSize(preferredFrameWidth, 0)
 
   shell.setBackground(background)

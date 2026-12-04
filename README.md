@@ -1,4 +1,4 @@
-# Command Center
+# <img src="emulator-core/src/main/resources/commandcenter/icons/app-512.png" alt="" width="48" align="center"> Command Center
 
 ![Scala CI](https://github.com/reibitto/command-center/actions/workflows/scala.yml/badge.svg)
 
