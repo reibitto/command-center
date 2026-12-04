@@ -184,6 +184,7 @@ lazy val jectPlugin = module("ject-plugin", Some("extras/ject"))
   .dependsOn(core)
   .settings(
     libraryDependencies ++= Seq(
+      "com.github.reibitto" %% "ject-en" % V.ject,
       "com.github.reibitto" %% "ject-ja" % V.ject,
       "com.github.reibitto" %% "ject-ko" % V.ject
     )

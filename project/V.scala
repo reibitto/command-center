@@ -17,7 +17,7 @@ object V {
 
   val graal = "20.2.0"
 
-  val ject = "0.8.0"
+  val ject = "0.8.0-english-SNAPSHOT" // Local publish of the ject `english` branch until ject-en is released
 
   val jkeymaster = "1.3"
 
