@@ -3,7 +3,7 @@ package commandcenter.emulator.swing.ui
 import commandcenter.*
 import commandcenter.command.*
 import commandcenter.emulator.swing.event.KeyboardShortcutUtil
-import commandcenter.emulator.util.{AnsiRun, WindowsIme}
+import commandcenter.emulator.util.{AnsiRun, AppIcon, WindowsIme}
 import commandcenter.event.KeyModifier
 import commandcenter.tools.Tools
 import commandcenter.ui.{CCTheme, SearchDebouncer}
@@ -15,9 +15,11 @@ import zio.*
 
 import java.awt.*
 import java.awt.event.{InputEvent, KeyAdapter, KeyEvent}
+import javax.imageio.ImageIO
 import javax.swing.*
 import javax.swing.plaf.basic.BasicScrollBarUI
 import javax.swing.text.{DefaultStyledDocument, SimpleAttributeSet, StyleConstants, StyleContext}
+import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
 final case class SwingTerminal(
@@ -39,6 +41,16 @@ final case class SwingTerminal(
   frame.setBackground(theme.background)
   frame.setFocusable(false)
   frame.setUndecorated(true)
+
+  locally {
+    val icons = AppIcon.sizes.map(size => ImageIO.read(AppIcon.resource(size)))
+    frame.setIconImages(icons.asJava)
+
+    if (Taskbar.isTaskbarSupported) {
+      val taskbar = Taskbar.getTaskbar
+      if (taskbar.isSupported(Taskbar.Feature.ICON_IMAGE)) taskbar.setIconImage(icons.last)
+    }
+  }
   frame.getContentPane.setLayout(new BorderLayout())
   frame.getRootPane.setBorder(BorderFactory.createMatteBorder(1, 1, 1, 1, CCTheme.default.darkGray))
 

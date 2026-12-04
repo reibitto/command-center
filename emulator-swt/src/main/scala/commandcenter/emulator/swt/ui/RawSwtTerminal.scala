@@ -1,15 +1,17 @@
 package commandcenter.emulator.swt.ui
 
+import commandcenter.emulator.util.AppIcon
 import commandcenter.ui.CCTheme
 import commandcenter.util.OS
 import commandcenter.CCConfig
 import org.eclipse.swt.custom.StyledText
-import org.eclipse.swt.graphics.{Color, Font}
+import org.eclipse.swt.graphics.{Color, Font, Image}
 import org.eclipse.swt.layout.{GridData, GridLayout}
 import org.eclipse.swt.widgets.{Display, Shell, Text}
 import org.eclipse.swt.SWT
 
 import scala.util.control.NonFatal
+import scala.util.Using
 
 class RawSwtTerminal(val initialConfig: CCConfig) {
   val display = new Display()
@@ -69,6 +71,15 @@ class RawSwtTerminal(val initialConfig: CCConfig) {
   val preferredFrameWidth: Int = initialConfig.display.width min display.getBounds.width
 
   shell.setText("Command Center")
+
+  locally {
+    val icons = AppIcon.sizes.map { size =>
+      val icon = Using.resource(AppIcon.resource(size).openStream())(new Image(display, _))
+      shell.addListener(SWT.Dispose, _ => icon.dispose())
+      icon
+    }
+    shell.setImages(icons.toArray)
+  }
   shell.setMinimumSize(preferredFrameWidth, 0)
 
   shell.setBackground(background)

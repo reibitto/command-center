@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
+  <defs><linearGradient id="tile-aqua" x2=".86" y2="1" gradientUnits="objectBoundingBox">
+    <stop stop-color="#173A40"/><stop offset="1" stop-color="#0B242B"/>
+  </linearGradient></defs>
+  <rect x="5" y="5" width="246" height="246" rx="61" fill="url(#tile-aqua)" stroke="#416F75" stroke-width="2"/>
+  <rect x="52" y="55" width="90" height="81" rx="10" fill="#A5FAED"/>
+  <rect x="152" y="66" width="52" height="70" rx="10" fill="#28B9AF"/>
+  <rect x="52" y="147" width="56" height="55" rx="10" fill="#28B9AF"/>
+  <rect x="118" y="147" width="86" height="55" rx="10" fill="#60DBC7"/>
+  <path d="m73 82 14 13-14 13M100 107h15" fill="none" stroke="#10353C" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
