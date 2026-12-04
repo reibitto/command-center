@@ -14,6 +14,8 @@ sealed trait PreviewResult[+A] {
   def score: Double
   def renderFn: () => Rendered
   def shortcuts: Set[KeyboardShortcut]
+  // Replaces what another command does when its shortcut is pressed while this preview is selected
+  def commandRuns: Map[CommandType, RIO[Env, Unit]]
 
   def runOption(runOption: RunOption): PreviewResult[A]
 
@@ -24,6 +26,8 @@ sealed trait PreviewResult[+A] {
   def onRun(onRun: RIO[Env, Unit]): PreviewResult[A]
 
   def onAlternativeRun(modifiers: KeyModifier*)(onRun: RIO[Env, Unit]): PreviewResult[A]
+
+  def onCommand(commandType: CommandType)(onRun: RIO[Env, Unit]): PreviewResult[A]
 
   def rendered(rendered: => Rendered): PreviewResult[A]
 
@@ -58,7 +62,8 @@ object PreviewResult {
       runOption: RunOption,
       moreResults: MoreResults,
       score: Double,
-      renderFn: () => Rendered
+      renderFn: () => Rendered,
+      commandRuns: Map[CommandType, RIO[Env, Unit]] = Map.empty
   ) extends PreviewResult[Nothing] {
     def runOption(runOption: RunOption): PreviewResult[Nothing] = copy(runOption = runOption)
 
@@ -70,6 +75,9 @@ object PreviewResult {
 
     def onAlternativeRun(modifiers: KeyModifier*)(onRun: RIO[Env, Unit]): PreviewResult[Nothing] =
       copy(alternativeRuns = alternativeRuns.updated(modifiers.toSet, onRun))
+
+    def onCommand(commandType: CommandType)(onRun: RIO[Env, Unit]): PreviewResult[Nothing] =
+      copy(commandRuns = commandRuns.updated(commandType, onRun))
 
     def rendered(rendered: => Rendered): PreviewResult[Nothing] = copy(renderFn = () => rendered)
 
@@ -89,7 +97,8 @@ object PreviewResult {
       moreResults: MoreResults,
       score: Double,
       renderFn: () => Rendered,
-      isFallback: Boolean = false
+      isFallback: Boolean = false,
+      commandRuns: Map[CommandType, RIO[Env, Unit]] = Map.empty
   ) extends PreviewResult[A] {
     def runOption(runOption: RunOption): PreviewResult[A] = copy(runOption = runOption)
 
@@ -101,6 +110,9 @@ object PreviewResult {
 
     def onAlternativeRun(modifiers: KeyModifier*)(onRun: RIO[Env, Unit]): PreviewResult[A] =
       copy(alternativeRuns = alternativeRuns.updated(modifiers.toSet, onRun))
+
+    def onCommand(commandType: CommandType)(onRun: RIO[Env, Unit]): PreviewResult[A] =
+      copy(commandRuns = commandRuns.updated(commandType, onRun))
 
     def rendered(rendered: => Rendered): PreviewResult[A] = copy(renderFn = () => rendered)
     def renderFn(renderFn: A => Rendered): PreviewResult[A] = copy(renderFn = () => renderFn(result))
