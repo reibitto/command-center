@@ -1,10 +1,17 @@
 package commandcenter.command
 
+import commandcenter.command.ChessCommand.ChessInterface.Lichess
 import commandcenter.CCRuntime.Env
 import commandcenter.CommandBaseSpec
 import zio.test.*
 
+import java.net.URI
+
 object ChessCommandSpec extends CommandBaseSpec {
+
+  // Mirrors how Lichess decodes the PGN path segment.
+  private def lichessPgn(uri: URI): String =
+    uri.getPath.stripPrefix("/analysis/pgn/").replace('_', ' ')
 
   def spec: Spec[TestEnvironment & Env, Any] =
     suite("ChessCommandSpec")(
@@ -17,7 +24,7 @@ object ChessCommandSpec extends CommandBaseSpec {
           ChessCommand.ChessState.Fen.parse("4k2r/6r1/8/8/8/8/3R4/R3K3 w Qk - 0 1").isDefined
         )
       },
-      test("extract moves from a PGN") {
+      test("compact a PGN") {
         val pgn = ChessCommand.ChessState.Pgn.parse(
           """|[Event "F/S Return Match"]
              |[Site "Belgrade, Serbia JUG"]
@@ -38,7 +45,8 @@ object ChessCommandSpec extends CommandBaseSpec {
         )
 
         assertTrue(
-          pgn.get.moves.startsWith("1.e4 ")
+          pgn.get.compact.startsWith("1.e4 e5 2.Nf3 Nc6 3.Bb5 3...a6 4.Ba4"),
+          pgn.get.compact.endsWith("43.Re6 1/2-1/2")
         )
       },
       test("extract FEN from a PGN's [FEN] tag") {
@@ -57,7 +65,7 @@ object ChessCommandSpec extends CommandBaseSpec {
             )
         )
       },
-      test("extract moves from a raw move list") {
+      test("compact a raw move list") {
         val pgn = ChessCommand.ChessState.Pgn.parse(
           """|1. e4 c6 2. d4 d6 3. Nc3 Nf6 4. f4 Qb6 5. Nf3 Bg4 6. Be2 Nbd7 7. e5 Nd5 8. O-O Nc3 9. bc3 e6
              |10. Ng5 Be2 11. Qe2 h6 12. Nf7 Kf7 13. f5 de5 14. fe6 Ke6 15. Rb1 Qb1 16. Qc4 Kd6 17. Ba3 Kc7
@@ -68,8 +76,46 @@ object ChessCommandSpec extends CommandBaseSpec {
         )
 
         assertTrue(
-          pgn.get.moves.startsWith("1. e4 ")
+          pgn.get.compact.startsWith(
+            "1. e4 c6 2. d4 d6 3. Nc3 Nf6 4. f4 Qb6 5. Nf3 Bg4 6. Be2 Nbd7 7. e5 Nd5 8. O-O Nc3 9. bc3 e6 10. Ng5"
+          )
         )
+      },
+      test("Lichess URL drops comments and non-positional tags") {
+        val pgn =
+          """|[Event "Has {braces}; and a semicolon"]
+             |[Result "1-0"]
+             |
+             |1. f4 { [%eval -0.10] } {[%emt 0:00:01]} Nc6 ; rest of line
+             |2. Bd3?! { Why? #2 } (2. Nf3 Nf6) Bd7 $6 3. Qxf7+ 1-0""".stripMargin
+        val uri = URI.create(Lichess.url(Lichess.parse(pgn)))
+
+        assertTrue(
+          lichessPgn(uri) == "1. f4 Nc6 2. Bd3?! (2. Nf3 Nf6) Bd7 $6 3. Qxf7+ 1-0",
+          uri.getRawQuery == "color=white",
+          uri.getRawFragment == null
+        )
+      },
+      test("Lichess URL keeps the setup position") {
+        val pgn =
+          """|[Event "Puzzle"]
+             |[SetUp "1"]
+             |[FEN "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2"]
+             |[Black "player"]
+             |
+             |2. Nf3 Nc6 *""".stripMargin
+        val uri = URI.create(Lichess.url(Lichess.parse(pgn)))
+
+        assertTrue(
+          lichessPgn(uri) ==
+            """[SetUp "1"] [FEN "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2"] 2. Nf3 Nc6 *""",
+          uri.getRawQuery == "color=black"
+        )
+      },
+      test("Lichess URL falls back to an empty board when the PGN can't fit") {
+        val pgn = (1 to 600).map(n => s"$n. Nf3 Nf6").mkString(" ") + " *"
+
+        assertTrue(Lichess.url(Lichess.parse(pgn)) == Lichess.analysisUrl)
       }
     )
 }

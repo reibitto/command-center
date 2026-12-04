@@ -54,7 +54,7 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
 
   // TODO: Properly detect a PGN string. This is an extremely lazy "good enough" filter.
   def isPgn(text: String): Boolean =
-    text.startsWith("1.") || text.contains("[Result")
+    text.startsWith("1.") || text.contains("[Result") || ChessState.Pgn.tagRegex.findPrefixMatchOf(text).isDefined
 
   def extractFenFromPgn(pgnText: String): Option[String] =
     extractFenRegex.findFirstMatchIn(pgnText).map(_.group(1))
@@ -65,9 +65,6 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
     final case class Fen(value: String) extends ChessState
 
     object Fen {
-
-      // The initial starting state of all the pieces on the board
-      val initialValue: String = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
       def parse(text: String): Option[Fen] =
         fenRegex
@@ -90,9 +87,6 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
           }
           .toMap
 
-      def startedFromSetupPosition: Boolean =
-        tags.get("SetUp").contains("1") && !tags.get("FEN").contains(Fen.initialValue)
-
       /** Tries to determine whether the player is from the white perspective or
         * not. This isn't necessarily an absolute thing, but we try to make the
         * best guess.
@@ -103,16 +97,27 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
 
       def isPlayerBlack: Boolean = !isPlayerWhite
 
-      def moves: String =
-        value.linesIterator.toSeq
-          .map(_.trim)
-          .filterNot(s => s.isEmpty || s.startsWith("["))
-          .mkString("\n")
+      /** The PGN without comments and without tags that don't affect the
+        * starting position.
+        */
+      def compact: String =
+        Pgn.commentOrTagRegex
+          .replaceAllIn(
+            value,
+            m => if (Pgn.positionTags.contains(m.group(1))) Regex.quoteReplacement(m.matched) else " "
+          )
+          .replaceAll("\\s+", " ")
+          .trim
     }
 
     object Pgn {
 
-      val tagRegex: Regex = """\[(\w+)\s+"(.+?)"\]""".r
+      val tagRegex: Regex = """\[(\w+)\s+"(.*?)"\]""".r
+
+      // Alternation so a tag value containing `{` or `;` isn't mistaken for a comment, and vice versa.
+      private val commentOrTagRegex: Regex = ("""\{[^}]*\}|;[^\n]*|""" + tagRegex.regex).r
+
+      private val positionTags: Set[String] = Set("SetUp", "FEN", "Variant")
 
       def parse(text: String): Option[Pgn] =
         Option.when(isPgn(text))(Pgn(text))
@@ -131,7 +136,6 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
 
     case object Default extends ChessInterface {
 
-      // Chess.com for PGNs since Lichess can't load PGNs that start from a setup position. Lichess otherwise.
       def url(state: Option[ChessState]): String =
         state match {
           case Some(_: ChessState.Pgn) => ChessCom.url(state)
@@ -157,27 +161,30 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
 
     case object Lichess extends ChessInterface {
 
-      override def parse(text: String): Option[ChessState] =
-        // Lichess doesn't support sharable links of PGNs that contain a FEN as its initial state. It only supports
-        // PGNs from the very first move, which is why we filter these types of PGNs out.
-        ChessState.Pgn
-          .parse(text)
-          .filter(!_.startedFromSetupPosition)
-          .orElse(ChessState.Fen.parse(text))
+      val analysisUrl: String = "https://lichess.org/analysis"
+
+      // Lichess truncates the still-encoded path to this length before decoding it (UserAnalysis.pgn in lila).
+      private val maxPgnPathLength: Int = 5000
+
+      private val encodePathSegment: String => String =
+        Rfc3986.encode(Rfc3986.PathSegment, encodePlus = true)
 
       def url(state: Option[ChessState]): String =
         state match {
           case Some(ChessState.Fen(fen)) =>
             val encodedQuery = fen.replace(' ', '_')
-            s"https://lichess.org/analysis/$encodedQuery"
+            s"$analysisUrl/$encodedQuery"
 
-          case Some(pgn @ ChessState.Pgn(_)) if !pgn.startedFromSetupPosition =>
-            val encodedQuery = encodeQuery(pgn.moves)
+          case Some(pgn: ChessState.Pgn) =>
+            // Lichess ignores PGN comments on import, so they only cost URL length. It decodes `_` as a space.
+            val path = encodePathSegment(pgn.compact.replace(' ', '_'))
             val color = if (pgn.isPlayerBlack) "black" else "white"
-            s"https://lichess.org/analysis/pgn/$encodedQuery?color=$color"
 
-          case Some(ChessState.Pgn(_)) | None =>
-            "https://lichess.org/analysis"
+            if (path.length <= maxPgnPathLength) s"$analysisUrl/pgn/$path?color=$color"
+            else analysisUrl
+
+          case None =>
+            analysisUrl
         }
     }
 
