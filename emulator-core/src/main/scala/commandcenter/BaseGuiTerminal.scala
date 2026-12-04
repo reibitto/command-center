@@ -82,15 +82,23 @@ abstract class BaseGuiTerminal extends GuiTerminal {
     }
 
   protected def runShortcut(shortcutPressed: KeyboardShortcut): URIO[Env, Unit] =
-    searchResultsRef.get.flatMap { results =>
-      results.previews.filter(_.shortcuts.contains(shortcutPressed)).maxByOption(_.score) match {
-        case Some(preview) => runPreview(preview)
-        case None          => runGlobalShortcut(shortcutPressed)
-      }
-    }
+    for {
+      results <- searchResultsRef.get
+      cursor  <- commandCursorRef.get
+      selected = results.previews.lift(cursor)
+      matches = results.previews.filter(_.shortcuts.contains(shortcutPressed))
+      // The selected preview wins over a higher-scored one when both respond to the shortcut
+      _ <- selected.filter(matches.contains).orElse(matches.maxByOption(_.score)) match {
+             case Some(preview) => runPreview(preview, selected)
+             case None          => runGlobalShortcut(shortcutPressed, selected)
+           }
+    } yield ()
 
   // Falls back to a command's own configured `shortcuts` even when the input textbox is empty.
-  private def runGlobalShortcut(shortcutPressed: KeyboardShortcut): URIO[Env, Unit] =
+  private def runGlobalShortcut(
+      shortcutPressed: KeyboardShortcut,
+      selected: Option[PreviewResult[Any]]
+  ): URIO[Env, Unit] =
     if (shortcutPressed.isEmpty)
       ZIO.unit
     else
@@ -99,12 +107,22 @@ abstract class BaseGuiTerminal extends GuiTerminal {
         commandOpt = config.commands.find(_.shortcuts.contains(shortcutPressed))
         cmdContext = CommandContext(Language.default, this, 1.0)
         previewOpt <- ZIO.foreach(commandOpt)(Command.searchByCommandName(_, cmdContext)).map(_.flatten)
-        _          <- ZIO.foreachDiscard(previewOpt)(runPreview)
+        _          <- ZIO.foreachDiscard(previewOpt)(runPreview(_, selected))
       } yield ()
 
-  private def runPreview(preview: PreviewResult[Any]): URIO[Env, Unit] = {
+  private def runPreview(preview: PreviewResult[Any], selected: Option[PreviewResult[Any]]): URIO[Env, Unit] = {
     val close = preview.runOption != RunOption.RemainOpen
-    hide.when(close) *> preview.onRunSandboxedLogged.forkDaemon *> reset.when(close).unit
+
+    val commandRun = preview match {
+      case p: PreviewResult.Some[Any] => selected.flatMap(_.commandRuns.get(p.source.commandType))
+      case _                          => None
+    }
+
+    val run = commandRun.fold(preview.onRunSandboxedLogged)(
+      _.catchAllCause(c => ZIO.logWarningCause("Failed to run selected preview's command action", c))
+    )
+
+    hide.when(close) *> run.forkDaemon *> reset.when(close).unit
   }
 
   protected def runIndex(
