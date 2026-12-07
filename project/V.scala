@@ -33,7 +33,7 @@ object V {
 
   val sttp = "3.11.0"
 
-  val swt = "3.135.0"
+  val swt = "3.136.0"
 
   val zio = "2.1.27"
 
