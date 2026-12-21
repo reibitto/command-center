@@ -35,7 +35,7 @@ object V {
 
   val swt = "3.136.0"
 
-  val zio = "2.1.27"
+  val zio = "2.1.28"
 
   val zioLogging = "2.5.5"
 
