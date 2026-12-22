@@ -31,11 +31,11 @@ object V {
 
   val slf4j = "1.7.30"
 
-  val sttp = "3.11.0"
+  val sttp = "3.11.1"
 
-  val swt = "3.135.0"
+  val swt = "3.136.0"
 
-  val zio = "2.1.27"
+  val zio = "2.1.28"
 
   val zioLogging = "2.5.5"
 
