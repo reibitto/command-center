@@ -132,9 +132,11 @@ final case class TimerCommand(commandNames: List[String]) extends Command[Unit] 
     Color.Green(Str(label)) ++ s" in ${remaining.render}"
 
   private def renderTimers(timers: Vector[ActiveTimer], now: Instant): Str =
-    Str.join(timers.zipWithIndex.map { case (timer, i) =>
-      Str("\n") ++ Color.Yellow(i.toString) ++ " " ++ renderTimer(timer, now)
-    })
+    if (timers.isEmpty) Str("")
+    else
+      Str("\nActive timers:") ++ Str.join(timers.zipWithIndex.map { case (timer, i) =>
+        Str("\n") ++ Color.LightGray(s"[$i]") ++ " " ++ renderTimer(timer, now)
+      })
 }
 
 object TimerCommand extends CommandPlugin[TimerCommand] {

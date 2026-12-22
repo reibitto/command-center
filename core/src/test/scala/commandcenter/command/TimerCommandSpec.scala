@@ -131,7 +131,13 @@ object TimerCommandSpec extends CommandBaseSpec {
             _    <- f.run("timer 5m")
             _    <- TestClock.adjust(1500.millis)
             text <- f.text("timer")
-          } yield assertTrue(text.endsWith("\n0 5 m timer in 4 m 59 s\n1 later in 19 m 59 s"))
+          } yield assertTrue(text.endsWith("\nActive timers:\n[0] 5 m timer in 4 m 59 s\n[1] later in 19 m 59 s"))
+        },
+        test("shows only the usage without any timers") {
+          for {
+            f    <- fixture
+            text <- f.text("timer")
+          } yield assertTrue(text.contains("Usage:"), !text.contains("Active timers"))
         }
       ),
       suite("update")(
@@ -282,7 +288,7 @@ object TimerCommandSpec extends CommandBaseSpec {
             active   <- f.timer.active
           } yield assertTrue(
             before ne after,
-            text.endsWith("\n0 tea in 6 m"),
+            text.endsWith("\nActive timers:\n[0] tea in 6 m"),
             notified == Chunk("tea"),
             active.isEmpty
           )
@@ -318,7 +324,7 @@ object TimerCommandSpec extends CommandBaseSpec {
             _      <- f.writeConfig("commands: [")
             reload <- f.reload.exit
             text   <- f.timer.text("timer")
-          } yield assertTrue(reload.isFailure, text.endsWith("\n0 tea in 1 m"))
+          } yield assertTrue(reload.isFailure, text.endsWith("\nActive timers:\n[0] tea in 1 m"))
         }
         // Loading a config skips commands that the current OS doesn't support
       ).provideSomeLayer[TestEnvironment & Env](Scope.default) @@ TestAspect.os(os => os.isMac || os.isWindows)
