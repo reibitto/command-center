@@ -53,6 +53,7 @@ object CommandBaseSpec {
         Shortcuts.unsupported,
         ToolsLive.make,
         SttpLive.make,
+        Timers.layer,
         CCLogging.addLoggerFor(TerminalType.Test),
         Runtime.setUnhandledErrorLogLevel(LogLevel.Warning)
       )
