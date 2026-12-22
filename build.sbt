@@ -36,7 +36,7 @@ lazy val root = project
       UsefulTask("cli/run", "Run the Command Center CLI client (interactive mode by default)"),
       UsefulTask("cli/assembly", "Create an executable JAR for running command line utility"),
       UsefulTask(
-        "cli/graalvm-native-image:packageBin",
+        "cli/GraalVMNativeImage/packageBin",
         s"Create a native executable of the CLI client ${scala.Console.RED}(Windows not yet supported)"
       ),
       UsefulTask(
@@ -88,10 +88,9 @@ lazy val core = module("core")
       "dev.zio" %% "zio-prelude" % V.zioPrelude,
       "dev.zio" %% "zio-process" % V.zioProcess,
       "com.github.ben-manes.caffeine" % "caffeine" % V.caffeine,
-      "org.scala-lang" % "scala-reflect" % Build.ScalaVersion,
       "io.circe" %% "circe-core" % V.circe,
       "io.circe" %% "circe-parser" % V.circe,
-      "io.circe" %% "circe-config" % V.circeConfig,
+      "com.typesafe" % "config" % V.typesafeConfig,
       "com.monovore" %% "decline" % V.decline,
       "com.lihaoyi" %% "fansi" % V.fansi,
       "com.beachape" %% "enumeratum" % V.enumeratum,
@@ -121,23 +120,11 @@ lazy val cli = module("cli")
   .dependsOn(coreUI)
   .settings(
     appSettings("commandcenter.cli.Main", "cc.jar"),
-    libraryDependencies ++= Seq(
-      "org.scalameta" %% "svm-subs" % V.graal
-    ),
     graalVMNativeImageGraalVersion := Build.imageGraal,
+    // Reflection and resources are declared in cli/src/main/resources/META-INF/native-image
     graalVMNativeImageOptions ++= Seq(
-      "-H:+ReportExceptionStackTraces",
-      "-H:+TraceClassInitialization",
-      "-H:IncludeResources=lipsum",
-      "-H:IncludeResources=applescript/.*",
-      "--rerun-class-initialization-at-runtime=sun.security.provider.NativePRNG", // TODO: This is deprecated and doesn't quite work. Will need a workaround.
-      "--initialize-at-run-time=com.googlecode.lanterna.terminal.win32.WindowsTerminal",
-      "--initialize-at-build-time",
       "--no-fallback",
-      "--enable-https",
-      // The following unsafe flags are not ideal, but are currently needed until a solution for WindowsTerminal breaking the build is found
-      "--allow-incomplete-classpath",
-      "--report-unsupported-elements-at-runtime"
+      "--enable-https"
     )
   )
   .enablePlugins(GraalVMNativeImagePlugin, JavaServerAppPackaging)
@@ -194,7 +181,7 @@ lazy val experimentalPlugins = module("experimental-plugins", Some("extras/exper
   .dependsOn(core)
   .settings(
     libraryDependencies ++= Seq(
-      "net.ruippeixotog" %% "scala-scraper" % V.scalaScraper,
+      "org.jsoup" % "jsoup" % V.jsoup,
       "com.github.reibitto" %% "ject-ja" % V.ject
     )
   )

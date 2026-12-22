@@ -7,7 +7,7 @@ import zio.process.Command
 object AppleScript {
 
   def runScript(script: String): Task[String] =
-    Command("osascript", "-e", script).string
+    ScriptProcess.run(Command("osascript", "-e", script))
 
   // Escapes a value for use inside a double-quoted AppleScript string
   def escape(s: String): String =

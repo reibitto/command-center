@@ -1,6 +1,7 @@
 package commandcenter
 
 import com.typesafe.config.ConfigFactory
+import commandcenter.config.ConfigParserExtensions.*
 import commandcenter.CCRuntime.Env
 import zio.*
 import zio.test.*
@@ -27,6 +28,21 @@ object CCConfigSpec extends CommandBaseSpec {
 
   def spec: Spec[TestEnvironment & Env, Any] =
     suite("CCConfigSpec")(
+      test("font styles are optional, and unknown ones are an error") {
+        def font(style: String) = ConfigFactory.parseString(s"{name: Menlo, size: 12 $style}").as[FontConfig]
+
+        assertTrue(
+          font("") == Right(FontConfig("Menlo", 12, bold = false, italic = false)),
+          font(", style: Bold Italic") == Right(FontConfig("Menlo", 12, bold = true, italic = true)),
+          font(", style: wavy").left.exists(_.getMessage.contains("Unknown font style: wavy"))
+        )
+      },
+      test("a missing section is reported by name") {
+        ZIO
+          .scoped[Env](CCConfig.loadFrom(ConfigFactory.parseString("commands: [], aliases: {}")))
+          .flip
+          .map(error => assertTrue(error.getMessage.contains("Path not found in config: general")))
+      },
       suite("tray")(
         test("is enabled without any items by default, so that older configs keep working") {
           for {

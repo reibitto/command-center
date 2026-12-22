@@ -36,10 +36,9 @@ object Main extends ZIOApp {
              .repeatWhile(_ != EventResult.Exit)
     } yield ()
 
-  def run: ZIO[ZIOAppArgs & Scope & Environment, Any, Unit] = {
-    EnvironmentSetup.setup()
-
+  def run: ZIO[ZIOAppArgs & Scope & Environment, Any, Unit] =
     (for {
+      _      <- ZIO.succeed(EnvironmentSetup.setup())
       args   <- ZIOAppArgs.getArgs
       config <- Conf.load
       _      <- CliArgs.rootCommand
@@ -60,6 +59,5 @@ object Main extends ZIOApp {
     } yield ()).tapErrorCause { t =>
       ZIO.succeed(t.squash.printStackTrace())
     }
-  }
 
 }

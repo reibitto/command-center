@@ -14,7 +14,6 @@ import java.nio.file.Files
 object TimerCommandSpec extends CommandBaseSpec {
 
   final case class RecordingTools(notifications: Ref[Chunk[String]], notifyTime: Duration) extends Tools {
-    def activate: Task[Unit] = ZIO.unit
     def hide: Task[Unit] = ZIO.unit
     def getClipboard: Task[String] = ZIO.succeed("")
     def setClipboard(text: String): Task[Unit] = ZIO.unit

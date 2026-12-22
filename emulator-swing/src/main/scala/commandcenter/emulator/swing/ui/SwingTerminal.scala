@@ -6,7 +6,6 @@ import commandcenter.emulator.swing.event.KeyboardShortcutUtil
 import commandcenter.emulator.swing.ui.SwingTerminal.onEdt
 import commandcenter.emulator.util.{AnsiRun, AppIcon, WindowsIme}
 import commandcenter.event.KeyModifier
-import commandcenter.tools.Tools
 import commandcenter.ui.{CCTheme, SearchDebouncer}
 import commandcenter.util.{Debouncer, OS, WindowManager}
 import commandcenter.util.RuntimeExtensions.*
@@ -328,9 +327,10 @@ final case class SwingTerminal(
              onEdt(frame.setVisible(false)).orDie
     } yield ()
 
-  def activate: RIO[Tools, Unit] =
+  def activate: Task[Unit] =
     OS.os match {
-      case OS.MacOS => Tools.activate
+      // AWT queues this behind showing the window. macOS ignores it if the app is still being unhidden.
+      case OS.MacOS => onEdt(Desktop.getDesktop.requestForeground(true))
       case _        =>
         onEdt {
           frame.toFront()
@@ -373,6 +373,9 @@ final case class SwingTerminal(
   def getPreferredFont: URIO[Conf, Font] = {
     def fallbackFont = new Font("Monospaced", Font.PLAIN, 14)
 
+    def toAwtFont(font: FontConfig): Font =
+      new Font(font.name, (if (font.bold) Font.BOLD else 0) | (if (font.italic) Font.ITALIC else 0), font.size)
+
     // Config sizes are points (as SWT treats them), but AWT treats font sizes as pixels at 72 DPI. Windows and Linux
     // use 96 logical DPI, so convert to match SWT's rendered size.
     def pointsToAwtSize(font: Font): Font =
@@ -385,7 +388,7 @@ final case class SwingTerminal(
         ZIO.attempt(
           GraphicsEnvironment.getLocalGraphicsEnvironment.getAvailableFontFamilyNames.map(_.toLowerCase).toSet
         )
-      font = fonts.find(f => installedFontNames.contains(f.getName.toLowerCase)).getOrElse(fallbackFont)
+      font = fonts.find(f => installedFontNames.contains(f.name.toLowerCase)).fold(fallbackFont)(toAwtFont)
     } yield pointsToAwtSize(font)).orElseSucceed(pointsToAwtSize(fallbackFont))
   }
 

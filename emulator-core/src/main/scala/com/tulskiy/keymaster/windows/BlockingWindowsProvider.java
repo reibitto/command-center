@@ -34,11 +34,14 @@ import java.util.Map;
 import java.util.Queue;
 
 /**
+ * Based on jkeymaster's WindowsProvider, but blocks until a hotkey is pressed instead of polling with a delay.
+ * It's in jkeymaster's package because KeyMap is package-private.
+ *
  * Author: Denis Tulskiy
  * Date: 6/12/11
  */
-public class WindowsProvider extends Provider {
-    private static final Logger LOGGER = LoggerFactory.getLogger(WindowsProvider.class);
+public class BlockingWindowsProvider extends Provider {
+    private static final Logger LOGGER = LoggerFactory.getLogger(BlockingWindowsProvider.class);
     private static volatile int idSeq = 0;
 
     private volatile boolean listen = true;
@@ -49,6 +52,13 @@ public class WindowsProvider extends Provider {
 
     private final Map<Integer, HotKey> hotKeys = new HashMap<>();
     private final Queue<HotKey> registerQueue = new LinkedList<>();
+
+    public static Provider start(boolean useSwingEventQueue) {
+        BlockingWindowsProvider provider = new BlockingWindowsProvider();
+        provider.setUseSwingEventQueue(useSwingEventQueue);
+        provider.init();
+        return provider;
+    }
 
     @Override
     public void init() {

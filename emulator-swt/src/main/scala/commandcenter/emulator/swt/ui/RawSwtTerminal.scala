@@ -1,15 +1,16 @@
 package commandcenter.emulator.swt.ui
 
+import commandcenter.{CCConfig, FontConfig}
 import commandcenter.emulator.util.AppIcon
 import commandcenter.ui.CCTheme
 import commandcenter.util.OS
-import commandcenter.CCConfig
 import org.eclipse.swt.custom.StyledText
-import org.eclipse.swt.graphics.{Color, Font, Image}
+import org.eclipse.swt.graphics.{Color, Font, FontData, Image}
 import org.eclipse.swt.layout.{GridData, GridLayout}
 import org.eclipse.swt.widgets.{Display, Shell, Text}
 import org.eclipse.swt.SWT
 
+import scala.collection.mutable
 import scala.util.control.NonFatal
 import scala.util.Using
 
@@ -23,7 +24,7 @@ class RawSwtTerminal(val initialConfig: CCConfig) {
 
   val theme = CCTheme.default
 
-  private def toSwtColor(c: java.awt.Color): Color = new Color(display, c.getRed, c.getGreen, c.getBlue)
+  def toSwtColor(c: java.awt.Color): Color = new Color(display, c.getRed, c.getGreen, c.getBlue)
 
   val background = toSwtColor(theme.background)
   val foreground = toSwtColor(theme.foreground)
@@ -130,13 +131,23 @@ class RawSwtTerminal(val initialConfig: CCConfig) {
     display.dispose()
   }
 
-  def getPreferredFont(fonts: List[java.awt.Font]): Font = {
+  // UI-thread only. Kept for the life of the app since only a handful of styled fonts are ever used.
+  private val styledFonts = mutable.Map.empty[FontData, Font]
+
+  /** The output font with the given parts replaced. */
+  def styledFont(family: Option[String], size: Option[Int], style: Int): Font = {
+    val base = outputBox.getFont.getFontData.head
+    val fontData = new FontData(family.getOrElse(base.getName), size.getOrElse(base.getHeight), style)
+    styledFonts.getOrElseUpdate(fontData, new Font(display, fontData))
+  }
+
+  def getPreferredFont(fonts: List[FontConfig]): Font = {
     val installedFontNames =
       (display.getFontList(null, false).toSet ++ display.getFontList(null, true).toSet).map(_.getName.toLowerCase)
 
     fonts
-      .find(f => installedFontNames.contains(f.getName.toLowerCase))
-      .map(f => new Font(display, f.getName, f.getSize, SWT.NORMAL))
+      .find(f => installedFontNames.contains(f.name.toLowerCase))
+      .map(f => new Font(display, f.name, f.size, SWT.NORMAL))
       .getOrElse {
         new Font(display, "Monospaced", 14, SWT.NORMAL)
       }

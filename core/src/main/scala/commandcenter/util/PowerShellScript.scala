@@ -12,7 +12,7 @@ object PowerShellScript {
   def loadFunction2[A, A2](cache: ZCache[String, String])(resource: String): (A, A2) => Task[String] =
     (a, a2) =>
       cache(s"powershell/$resource").flatMap { script =>
-        Command("powershell", ScriptTemplate.fill(script, Seq(a, a2), escape)).string
+        ScriptProcess.run(Command("powershell", ScriptTemplate.fill(script, Seq(a, a2), escape)))
       }
 
   def executeCommand(command: String): IO[CommandError, Process] =

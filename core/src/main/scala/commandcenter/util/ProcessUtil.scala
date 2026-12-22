@@ -59,6 +59,12 @@ object ProcessUtil {
         )
     }
 
+  def openFile(file: File): Task[Unit] =
+    OS.os match {
+      case OS.MacOS => PCommand("open", file.getAbsolutePath).successfulExitCode.unit
+      case _        => ZIO.attemptBlocking(Desktop.getDesktop.open(file))
+    }
+
   def browseToFile(file: File): Task[Unit] =
     OS.os match {
       case OS.MacOS =>

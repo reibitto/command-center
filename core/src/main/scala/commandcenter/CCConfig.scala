@@ -9,10 +9,9 @@ import commandcenter.util.OS
 import commandcenter.CCRuntime.Env
 import enumeratum.{CirceEnum, Enum, EnumEntry}
 import enumeratum.EnumEntry.LowerCamelcase
-import io.circe.Decoder
+import io.circe.{Decoder, DecodingFailure}
 import zio.*
 
-import java.awt.Font
 import java.io.File
 import scala.concurrent.duration.Duration as ScalaDuration
 
@@ -112,7 +111,7 @@ final case class DisplayConfig(
     offsetY: Int,
     opacity: Float,
     alternateOpacity: Option[Float],
-    fonts: List[Font]
+    fonts: List[FontConfig]
 )
 
 object DisplayConfig {
@@ -125,8 +124,30 @@ object DisplayConfig {
       offsetY          <- c.getOrElse("offsetY")(0)
       opacity          <- c.get[Float]("opacity")
       alternateOpacity <- c.get[Option[Float]]("alternateOpacity")
-      fonts            <- c.get[List[Font]]("fonts")
+      fonts            <- c.get[List[FontConfig]]("fonts")
     } yield DisplayConfig(width, maxHeight, offsetX, offsetY, opacity, alternateOpacity, fonts)
+  }
+}
+
+// Not `java.awt.Font`, since the CLI's native image can't load AWT on macOS
+final case class FontConfig(name: String, size: Int, bold: Boolean, italic: Boolean)
+
+object FontConfig {
+
+  implicit val decoder: Decoder[FontConfig] = Decoder.instance { c =>
+    for {
+      name           <- c.get[String]("name")
+      size           <- c.get[Int]("size")
+      style          <- c.get[Option[String]]("style")
+      (bold, italic) <- style.map(_.trim.toLowerCase) match {
+                          case None | Some("plain")                => Right((false, false))
+                          case Some("bold")                        => Right((true, false))
+                          case Some("italic")                      => Right((false, true))
+                          case Some("bold italic" | "italic bold") => Right((true, true))
+                          case Some(other)                         =>
+                            Left(DecodingFailure(s"Unknown font style: $other", c.history))
+                        }
+    } yield FontConfig(name, size, bold, italic)
   }
 }
 

@@ -1,31 +1,13 @@
 package commandcenter.config
 
-import io.circe.{Decoder, DecodingFailure}
+import io.circe.Decoder
 
-import java.awt.Font
 import java.io.File
 import java.nio.file.{Path, Paths}
 import java.time.format.{DateTimeFormatter, FormatStyle}
 import scala.util.Try
 
 object Decoders {
-
-  implicit val fontDecoder: Decoder[Font] =
-    Decoder.instance { c =>
-      for {
-        name      <- c.get[String]("name")
-        size      <- c.get[Int]("size")
-        style     <- c.get[Option[String]]("style")
-        fontStyle <- style.map(_.trim.toLowerCase) match {
-                       case None | Some("plain")                => Right(Font.PLAIN)
-                       case Some("bold")                        => Right(Font.BOLD)
-                       case Some("italic")                      => Right(Font.ITALIC)
-                       case Some("bold italic" | "italic bold") => Right(Font.BOLD | Font.ITALIC)
-                       case Some(other)                         =>
-                         Left(DecodingFailure(s"Unknown font style: $other", c.history))
-                     }
-      } yield new Font(name, fontStyle, size)
-    }
 
   implicit val pathDecoder: Decoder[Path] = Decoder.decodeString.emap { s =>
     Try(Paths.get(s)).toEither.left.map(_.getMessage)

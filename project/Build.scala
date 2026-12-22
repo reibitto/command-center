@@ -22,7 +22,6 @@ object Build {
     "-language:implicitConversions",
     "-Xsource:3",
     "-Xfatal-warnings",
-    "-Ymacro-annotations",
     "-Xlint:nullary-unit", // Warn when nullary methods return Unit.
     "-Xlint:inaccessible", // Warn about inaccessible types in method signatures.
     "-Xlint:missing-interpolator", // A string literal appears to be missing an interpolator id.
@@ -48,6 +47,7 @@ object Build {
       version := CommandCenterVersion,
       Test / javaOptions += "-Duser.timezone=UTC",
       scalacOptions := ScalacOptions,
+      Compile / doc / scalacOptions -= "-Xfatal-warnings", // A broken link in a comment shouldn't fail packaging
       javaOptions += "-Dfile.encoding=UTF-8",
       ThisBuild / scalaVersion := ScalaVersion,
       outputStrategy := Some(StdoutOutput), // Remove prefixes like `[info]`
@@ -66,11 +66,8 @@ object Build {
       Test / logBuffered := false
     )
 
-  // Order of resolvers affects resolution time. More general purpose repositories should come first.
   lazy val Resolvers =
     Seq(
-      Resolver.sonatypeCentralSnapshots,
-      Resolver.typesafeRepo("releases"),
       Resolver.mavenLocal
     )
 

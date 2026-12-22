@@ -55,7 +55,6 @@ object CommandType extends Enum[CommandType] {
   case object SwitchWindowCommand extends BuiltIn(command.SwitchWindowCommand)
   case object SystemCommand extends BuiltIn(command.SystemCommand)
   case object UnitConversionCommand extends BuiltIn(command.UnitConversionCommand)
-  case object TerminalCommand extends BuiltIn(command.TerminalCommand)
   case object TimerCommand extends BuiltIn(command.TimerCommand)
   case object ToggleDesktopIconsCommand extends BuiltIn(command.ToggleDesktopIconsCommand)
   case object ToggleHiddenFilesCommand extends BuiltIn(command.ToggleHiddenFilesCommand)

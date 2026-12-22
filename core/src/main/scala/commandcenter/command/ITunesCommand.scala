@@ -5,7 +5,7 @@ import com.monovore.decline.Opts
 import com.typesafe.config.Config
 import commandcenter.cache.ZCache
 import commandcenter.command.ITunesCommand.Opt
-import commandcenter.util.{AppleScript, OS}
+import commandcenter.util.{AppleScript, OS, ScriptError}
 import commandcenter.view.Renderer
 import commandcenter.CCRuntime.Env
 import fansi.{Color, Str}
@@ -87,7 +87,8 @@ final case class ITunesCommand(commandNames: List[String], cache: ZCache[String,
                        case None                    =>
                          // TODO: Always show track details at top for every command. May want to also cache this?
                          (for {
-                           details <- trackDetailsFn
+                           // The script fails when nothing is playing
+                           details <- trackDetailsFn.catchSome { case _: ScriptError => ZIO.succeed("") }
                            detailsFormatted = details.trim.split("\t") match {
                                                 case Array(trackName, artist, album, rating) =>
                                                   Color.Magenta(trackName) ++ " " ++ artist ++ " " ++

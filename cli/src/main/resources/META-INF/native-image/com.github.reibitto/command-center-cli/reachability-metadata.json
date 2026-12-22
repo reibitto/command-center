@@ -1,0 +1,35 @@
+{
+  "comment": "Caffeine finds its cache classes by name (they depend on the options used in ZCache), and checks if the loader overrides asyncLoadAll",
+  "reflection": [
+    {
+      "type": "com.github.benmanes.caffeine.cache.SSA",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.github.benmanes.caffeine.cache.PS",
+      "allDeclaredFields": true
+    },
+    {
+      "type": "com.github.benmanes.caffeine.cache.PSW",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true
+    },
+    {
+      "type": "com.github.benmanes.caffeine.cache.AsyncCacheLoader"
+    },
+    {
+      "type": {
+        "lambda": {
+          "declaringClass": "commandcenter.cache.ZCache$",
+          "interfaces": ["com.github.benmanes.caffeine.cache.AsyncCacheLoader"]
+        }
+      }
+    }
+  ],
+  "resources": [
+    { "glob": "applescript/**" },
+    { "glob": "audio/**" },
+    { "glob": "lipsum" }
+  ]
+}

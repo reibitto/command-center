@@ -5,11 +5,10 @@ import commandcenter.codec.Codecs.localeDecoder
 import commandcenter.command.CommandError.*
 import commandcenter.config.Decoders.*
 import commandcenter.event.KeyboardShortcut
-import commandcenter.util.ProcessUtil
+import commandcenter.util.{ProcessUtil, UrlEncoding}
 import commandcenter.view.Renderer
 import commandcenter.CCRuntime.Env
 import fansi.{Color, Str}
-import sttp.model.internal.Rfc3986
 import zio.*
 
 import java.nio.file.Path
@@ -25,11 +24,8 @@ final case class SearchUrlCommand(
 ) extends Command[Unit] {
   val commandType: CommandType = CommandType.SearchUrlCommand
 
-  val encodeQuery: String => String =
-    Rfc3986.encode(Rfc3986.Query -- Set('&', '='), spaceAsPlus = false, encodePlus = true)
-
   def openBrowser(query: String): Task[Unit] = {
-    val url = urlTemplate.replace("{query}", encodeQuery(query))
+    val url = urlTemplate.replace("{query}", UrlEncoding.queryValue(query))
     ProcessUtil.openBrowser(url, firefoxPath)
   }
 

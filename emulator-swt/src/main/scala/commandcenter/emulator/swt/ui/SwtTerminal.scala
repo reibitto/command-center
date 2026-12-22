@@ -9,7 +9,7 @@ import commandcenter.event.KeyModifier
 import commandcenter.ui.SearchDebouncer
 import commandcenter.util.{Debouncer, OS, WindowManager}
 import commandcenter.util.RuntimeExtensions.*
-import commandcenter.view.Rendered
+import commandcenter.view.{Rendered, Style}
 import commandcenter.CCRuntime.Env
 import org.eclipse.swt.custom.StyleRange
 import org.eclipse.swt.events.{KeyAdapter, KeyEvent, ModifyEvent, ModifyListener}
@@ -167,6 +167,9 @@ final case class SwtTerminal(
                terminal.outputBox.setVisible(true)
                terminal.outputBoxGridData.exclude = false
                terminal.outputBox.setText(snapshot.text)
+               snapshot.customFonts.foreach { f =>
+                 f.range.font = terminal.styledFont(f.family, f.size, f.range.fontStyle)
+               }
                terminal.outputBox.setStyleRanges(snapshot.styles)
                displayedLineStarts = snapshot.lineStarts
              }
@@ -187,39 +190,66 @@ final case class SwtTerminal(
     val buffer = new StringBuilder
     val lineStarts = Vector.newBuilder[Int]
     val styles = mutable.ArrayBuffer.empty[StyleRange]
+    val customFonts = Vector.newBuilder[SwtTerminal.CustomFont]
     var scrollToPosition = 0
-    var lineStart = 0
 
-    searchResults.rendered.zipWithIndex.foreach {
-      case (Rendered.Styled(_), _) => ()
+    searchResults.rendered.zipWithIndex.foreach { case (rendered, row) =>
+      if (row > 0) buffer.append("\n")
+      if (row == commandCursor) scrollToPosition = buffer.length
 
-      case (ar: Rendered.Ansi, row) =>
-        val barColor = if (row == commandCursor) terminal.green else terminal.darkGray
-        styles.append(new StyleRange(buffer.length, 1, terminal.black, barColor))
-        buffer.append("  ")
+      val barColor = if (row == commandCursor) terminal.green else terminal.darkGray
+      lineStarts.addOne(buffer.length)
+      styles.append(new StyleRange(buffer.length, 1, terminal.black, barColor))
+      buffer.append("  ")
 
-        if (row < commandCursor)
-          scrollToPosition += ar.ansiStr.length + 3
+      rendered match {
+        case Rendered.Styled(segments) =>
+          segments.foreach { styledText =>
+            val range = new StyleRange(buffer.length, styledText.text.length, null, null)
+            buffer.append(styledText.text)
 
-        val renderStr = if (row < searchResults.rendered.length - 1) ar.ansiStr ++ "\n" else ar.ansiStr
+            var fontFamily = Option.empty[String]
+            var fontSize = Option.empty[Int]
 
-        lineStarts.addOne(lineStart)
-        lineStart += renderStr.length + 2
+            styledText.styles.foreach {
+              case Style.Bold                   => range.fontStyle |= SWT.BOLD
+              case Style.Italic                 => range.fontStyle |= SWT.ITALIC
+              case Style.Underline              => range.underline = true
+              case Style.ForegroundColor(color) => range.foreground = terminal.toSwtColor(color)
+              case Style.BackgroundColor(color) => range.background = terminal.toSwtColor(color)
+              case Style.FontFamily(family)     => fontFamily = Some(family)
+              case Style.FontSize(size)         => fontSize = Some(size)
+            }
 
-        AnsiRun.runs(renderStr).foreach { run =>
-          val start = buffer.length
-          buffer.append(run.text)
+            if (range.length > 0) {
+              styles.append(range)
+              if (fontFamily.nonEmpty || fontSize.nonEmpty)
+                customFonts.addOne(SwtTerminal.CustomFont(range, fontFamily, fontSize))
+            }
+          }
 
-          val foreground = terminal.fromFansiColorCode(run.foreground)
-          val background = terminal.fromFansiColorCode(run.background)
+        case Rendered.Ansi(ansiStr) =>
+          AnsiRun.runs(ansiStr).foreach { run =>
+            val start = buffer.length
+            buffer.append(run.text)
 
-          // Don't bother wastefully creating a StyleRange object
-          if (foreground.nonEmpty || background.nonEmpty)
-            styles.append(new StyleRange(start, run.text.length, foreground.orNull, background.orNull))
-        }
+            val foreground = terminal.fromFansiColorCode(run.foreground)
+            val background = terminal.fromFansiColorCode(run.background)
+
+            // Don't bother wastefully creating a StyleRange object
+            if (foreground.nonEmpty || background.nonEmpty)
+              styles.append(new StyleRange(start, run.text.length, foreground.orNull, background.orNull))
+          }
+      }
     }
 
-    SwtTerminal.RenderSnapshot(buffer.toString, styles.toArray, lineStarts.result(), scrollToPosition)
+    SwtTerminal.RenderSnapshot(
+      buffer.toString,
+      styles.toArray,
+      customFonts.result(),
+      lineStarts.result(),
+      scrollToPosition
+    )
   }
 
   def invoke(effect: => Unit): UIO[Unit] =
@@ -306,9 +336,13 @@ final case class SwtTerminal(
 
 object SwtTerminal {
 
+  // Fonts must be created on the UI thread, so they're filled in when the snapshot is shown.
+  final private case class CustomFont(range: StyleRange, family: Option[String], size: Option[Int])
+
   final private case class RenderSnapshot(
       text: String,
       styles: Array[StyleRange],
+      customFonts: Vector[CustomFont],
       lineStarts: Vector[Int],
       scrollToPosition: Int
   )

@@ -5,7 +5,6 @@ import zio.*
 import java.io.InputStream
 
 trait Tools {
-  def activate: Task[Unit]
   def hide: Task[Unit]
   def getClipboard: Task[String]
   def setClipboard(text: String): Task[Unit]
@@ -15,9 +14,6 @@ trait Tools {
 }
 
 object Tools {
-
-  def activate: RIO[Tools, Unit] =
-    ZIO.serviceWithZIO[Tools](_.activate)
 
   def hide: RIO[Tools, Unit] =
     ZIO.serviceWithZIO[Tools](_.hide)

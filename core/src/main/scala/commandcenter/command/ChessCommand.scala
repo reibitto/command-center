@@ -5,11 +5,10 @@ import commandcenter.command.ChessCommand.ChessInterface
 import commandcenter.config.Decoders.*
 import commandcenter.event.KeyboardShortcut
 import commandcenter.tools.Tools
-import commandcenter.util.ProcessUtil
+import commandcenter.util.{ProcessUtil, UrlEncoding}
 import commandcenter.CCRuntime.Env
 import enumeratum.{CirceEnum, Enum, EnumEntry}
 import enumeratum.EnumEntry.LowerCamelcase
-import sttp.model.internal.Rfc3986
 import zio.*
 
 import java.nio.file.Path
@@ -44,9 +43,6 @@ final case class ChessCommand(
 }
 
 object ChessCommand extends CommandPlugin[ChessCommand] {
-
-  val encodeQuery: String => String =
-    Rfc3986.encode(Rfc3986.Query -- Set('&', '='), spaceAsPlus = false, encodePlus = true)
 
   val fenRegex: Regex = """(?i)([1-8PNBRQK]+/){7}[1-8PNBRQK]+( [WB])?( [KQ\-]+)?( [A-H1-8\-]+)?( \d+ \d+)?""".r
 
@@ -148,11 +144,11 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
       def url(state: Option[ChessState]): String =
         state match {
           case Some(p @ ChessState.Pgn(pgn)) =>
-            val encodedQuery = encodeQuery(pgn)
+            val encodedQuery = UrlEncoding.queryValue(pgn)
             s"https://www.chess.com/analysis?flip=${p.isPlayerBlack}&pgn=$encodedQuery"
 
           case Some(ChessState.Fen(fen)) =>
-            s"https://www.chess.com/analysis?flip=false&fen=${encodeQuery(fen)}"
+            s"https://www.chess.com/analysis?flip=false&fen=${UrlEncoding.queryValue(fen)}"
 
           case None =>
             "https://www.chess.com/analysis"
@@ -166,9 +162,6 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
       // Lichess truncates the still-encoded path to this length before decoding it (UserAnalysis.pgn in lila).
       private val maxPgnPathLength: Int = 5000
 
-      private val encodePathSegment: String => String =
-        Rfc3986.encode(Rfc3986.PathSegment, encodePlus = true)
-
       def url(state: Option[ChessState]): String =
         state match {
           case Some(ChessState.Fen(fen)) =>
@@ -177,7 +170,7 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
 
           case Some(pgn: ChessState.Pgn) =>
             // Lichess ignores PGN comments on import, so they only cost URL length. It decodes `_` as a space.
-            val path = encodePathSegment(pgn.compact.replace(' ', '_'))
+            val path = UrlEncoding.pathSegment(pgn.compact.replace(' ', '_'))
             val color = if (pgn.isPlayerBlack) "black" else "white"
 
             if (path.length <= maxPgnPathLength) s"$analysisUrl/pgn/$path?color=$color"

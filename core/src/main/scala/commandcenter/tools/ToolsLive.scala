@@ -9,7 +9,7 @@ import java.awt.datatransfer.{Clipboard, DataFlavor, StringSelection}
 import java.awt.Toolkit
 import java.io.{BufferedInputStream, InputStream}
 import javax.sound.sampled.{AudioSystem, FloatControl, LineEvent}
-import scala.util.Try
+import scala.util.control.NonFatal
 
 final case class ToolsLive(scriptCache: ZCache[String, String]) extends Tools {
 
@@ -20,47 +20,50 @@ final case class ToolsLive(scriptCache: ZCache[String, String]) extends Tools {
       case _          => (message, title) => PCommand("notify-send", title, message).string
     }
 
-  // Headless environments don't have a clipboard and throw `HeadlessException`
+  // Headless environments don't have a clipboard and throw `HeadlessException`. A native image on macOS can't load AWT.
   private val clipboard: Option[Clipboard] =
-    Try(Toolkit.getDefaultToolkit.getSystemClipboard).toOption
+    try Some(Toolkit.getDefaultToolkit.getSystemClipboard)
+    catch { case NonFatal(_) | _: LinkageError => None }
+
+  // Non-ASCII text gets garbled in other locales
+  private val macClipboardEnv: Map[String, String] = Map("LC_ALL" -> "en_US.UTF-8")
 
   // `Clipboard` is not thread-safe so we need to ensure it's only accessed one at a time.
   private val clipboardSemaphore: Semaphore = Unsafe.unsafe { implicit u =>
     Semaphore.unsafe.make(1)
   }
 
-  // NSApplicationActivateIgnoringOtherApps
-  def activate: Task[Unit] = sendToMacApp("activateWithOptions:", Long.box(2))
-
-  // Unlike hiding the window, this also gives the focus back to the previous app
-  def hide: Task[Unit] = sendToMacApp("hide")
-
-  // Does nothing on other platforms, where showing and hiding the window is enough
-  private def sendToMacApp(message: String, args: AnyRef*): Task[Unit] =
+  // Unlike hiding the window, this also gives the focus back to the previous app. Other platforms do that by themselves.
+  def hide: Task[Unit] =
     ZIO.attempt {
       val app = ObjectiveC.send(ObjectiveC.classNamed("NSRunningApplication"), "currentApplication")
-      ObjectiveC.send(app, message, args*)
+      ObjectiveC.send(app, "hide")
     }.when(OS.os == OS.MacOS).unit
 
   def getClipboard: Task[String] =
-    ZIO
-      .foreach(clipboard) { c =>
-        clipboardSemaphore.withPermit {
-          ZIO.attemptBlocking {
-            // Not using `isDataFlavorAvailable` here because technically it's a race condition unless we resort to locking.
-            c.getData(DataFlavor.stringFlavor).asInstanceOf[String]
+    (OS.os match {
+      // Unlike AWT, this also works in a native image
+      case OS.MacOS => PCommand("pbpaste").env(macClipboardEnv).string
+
+      case _ =>
+        ZIO
+          .foreach(clipboard) { c =>
+            clipboardSemaphore.withPermit {
+              ZIO.attemptBlocking {
+                // Not using `isDataFlavorAvailable` here because technically it's a race condition unless we resort to locking.
+                c.getData(DataFlavor.stringFlavor).asInstanceOf[String]
+              }
+            }
           }
-        }
-      }
-      .someOrElse("")
-      .orElseSucceed("")
+          .someOrElse("")
+    }).orElseSucceed("")
 
   def setClipboard(text: String): Task[Unit] =
     OS.os match {
       // Unlike AWT, this also works in a native image
       case OS.MacOS =>
         PCommand("pbcopy")
-          .env(Map("LC_ALL" -> "en_US.UTF-8")) // Non-ASCII text gets garbled in other locales
+          .env(macClipboardEnv)
           .stdin(ProcessInput.fromUTF8String(text))
           .successfulExitCode
           .unit

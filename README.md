@@ -229,7 +229,7 @@ Once you start SBT, you should be presented a list of common commands. For examp
 - `emulator-swing/run` - Run the Command Center emulated terminal (cmd+space to summon terminal emulator)
 - `emulator-swing/assembly` - Create an executable JAR for running in terminal emulator mode
 - `cli/assembly` - Create an executable JAR for running command line utility
-- `cli/graalvm-native-image:packageBin` - Create a native executable of the CLI client
+- `cli/GraalVMNativeImage/packageBin` - Create a native executable of the CLI client
 
 ### Configuration
 

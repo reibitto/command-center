@@ -4,6 +4,7 @@ import com.typesafe.config.Config
 import commandcenter.codec.Codecs.localeDecoder
 import commandcenter.command.CommandError.*
 import commandcenter.event.KeyboardShortcut
+import commandcenter.util.UrlEncoding
 import commandcenter.view.Renderer
 import commandcenter.CCRuntime.Env
 import commandcenter.Sttp
@@ -11,7 +12,6 @@ import fansi.{Color, Str}
 import io.circe.Json
 import sttp.client3.basicRequest
 import sttp.model.{Method, Uri}
-import sttp.model.internal.Rfc3986
 import zio.*
 
 import java.util.Locale
@@ -27,9 +27,6 @@ final case class HttpCommand(
     override val shortcuts: Set[KeyboardShortcut]
 ) extends Command[Unit] {
   val commandType: CommandType = CommandType.HttpCommand
-
-  val encodeQuery: String => String =
-    Rfc3986.encode(Rfc3986.Query -- Set('&', '='), spaceAsPlus = false, encodePlus = true)
 
   def preview(searchInput: SearchInput): ZIO[Env, CommandError, PreviewResults[Unit]] = {
     def prefixPreview: ZIO[Env, CommandError, PreviewResults[Unit]] =
@@ -64,7 +61,7 @@ final case class HttpCommand(
   }
 
   private def executeHttpRequest(query: String): RIO[Sttp, Unit] = {
-    val url = urlTemplate.replace("{query}", encodeQuery(query))
+    val url = urlTemplate.replace("{query}", UrlEncoding.queryValue(query))
 
     for {
       uri <- ZIO.fromEither(Uri.parse(url)).mapError(s => new Exception(s"The generated URL isn't valid: $s"))

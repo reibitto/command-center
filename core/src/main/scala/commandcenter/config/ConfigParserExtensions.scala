@@ -2,8 +2,7 @@ package commandcenter.config
 
 import com.typesafe.config.*
 import commandcenter.command.CommandPluginError
-import io.circe.{Decoder, Json}
-import io.circe.config.parser
+import io.circe.{Decoder, DecodingFailure, Json}
 import zio.*
 
 import scala.jdk.CollectionConverters.*
@@ -40,11 +39,13 @@ trait ConfigParserExtensions {
 
     /** Read config settings into the specified type.
       */
-    def as[A: Decoder]: Either[io.circe.Error, A] = parser.decode[A](config)
+    def as[A: Decoder]: Either[io.circe.Error, A] = Decoder[A].decodeJson(convertValueUnsafe(config.root))
 
     /** Read config settings at given path into the specified type.
       */
-    def as[A: Decoder](path: String): Either[io.circe.Error, A] = parser.decodePath[A](config, path)
+    def as[A: Decoder](path: String): Either[io.circe.Error, A] =
+      if (config.hasPath(path)) get(path)
+      else Left(DecodingFailure(s"Path not found in config: $path", Nil))
 
     /** Get the value at given path into the specified type.
       */

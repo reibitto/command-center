@@ -66,21 +66,19 @@ object CommandPlugin {
   }
 
   def loadDynamically(c: Config, typeName: String): ZIO[Scope & Env, CommandPluginError, Command[Any]] = {
-    val mirror = scala.reflect.runtime.universe.runtimeMirror(CommandPlugin.getClass.getClassLoader)
+    // Plugins are Scala objects, whose class names end with `$`. It's optional in the config.
+    val objectClassName = typeName.stripSuffix("$") + "$"
 
     for {
       pluginClass <- ZIO
-                       .attempt(Class.forName(typeName))
+                       .attempt(Class.forName(objectClassName))
                        .mapError {
                          case e: ClassNotFoundException => CommandPluginError.PluginNotFound(typeName, e)
                          case other                     => CommandPluginError.UnexpectedException(other)
                        }
       plugin <- ZIO
                   .attempt(
-                    mirror
-                      .reflectModule(mirror.moduleSymbol(pluginClass))
-                      .instance
-                      .asInstanceOf[CommandPlugin[Command[?]]]
+                    pluginClass.getField("MODULE$").get(null).asInstanceOf[CommandPlugin[Command[?]]]
                   )
                   .mapError(CommandPluginError.UnexpectedException.apply)
       command <- plugin.make(c).mapError(CommandPluginError.fromThrowable)

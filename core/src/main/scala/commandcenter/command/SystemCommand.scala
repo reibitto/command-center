@@ -145,7 +145,7 @@ final case class SystemCommand(commandNames: List[String]) extends Command[Unit]
         PCommand("shutdown", "/s", "/t", "0").successfulExitCode.unit
 
       case OS.MacOS =>
-        AppleScript.runScript("""tell app "System Events" to shut down"""").unit
+        AppleScript.runScript("""tell app "System Events" to shut down""").unit
 
       case _ => ZIO.unit
     }

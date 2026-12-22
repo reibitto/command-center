@@ -1,6 +1,7 @@
 package commandcenter.emulator.shortcuts
 
 import com.tulskiy.keymaster.common.{HotKey, HotKeyListener, Provider}
+import com.tulskiy.keymaster.windows.BlockingWindowsProvider
 import commandcenter.event.{KeyModifier, KeyboardShortcut}
 import commandcenter.shortcuts.Shortcuts
 import commandcenter.util.OS
@@ -42,7 +43,10 @@ object ShortcutsLive {
         // Otherwise the hot key provider won't be fully started up yet. Elsewhere it would needlessly start AWT.
         if (useSwingEventQueue || OS.os == OS.MacOS) Try(Toolkit.getDefaultToolkit)
 
-        ShortcutsLive(Provider.getCurrentProvider(useSwingEventQueue))
+        ShortcutsLive(
+          if (OS.os == OS.Windows) BlockingWindowsProvider.start(useSwingEventQueue)
+          else Provider.getCurrentProvider(useSwingEventQueue)
+        )
       })(shortcuts =>
         ZIO.succeed {
           shortcuts.provider.reset()

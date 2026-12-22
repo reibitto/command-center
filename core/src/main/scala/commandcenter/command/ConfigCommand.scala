@@ -1,11 +1,10 @@
 package commandcenter.command
 
 import com.typesafe.config.Config
+import commandcenter.util.ProcessUtil
 import commandcenter.CCConfig
 import commandcenter.CCRuntime.Env
 import zio.*
-
-import java.awt.Desktop
 
 final case class ConfigCommand(commandNames: List[String]) extends Command[Unit] {
   val commandType: CommandType = CommandType.ConfigCommand
@@ -16,7 +15,7 @@ final case class ConfigCommand(commandNames: List[String]) extends Command[Unit]
       input <- searchInput.keyword
       file  <- CCConfig.defaultConfigFile
     } yield {
-      val run = ZIO.attemptBlocking(Desktop.getDesktop.open(file))
+      val run = ProcessUtil.openFile(file)
 
       PreviewResults.one(
         Preview.unit
