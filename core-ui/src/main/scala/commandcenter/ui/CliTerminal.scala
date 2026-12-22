@@ -25,6 +25,7 @@ final case class CliTerminal[T <: Terminal](
     textCursorRef: Ref[TextCursor],
     searchResultsRef: Ref[SearchResults[Any]],
     keyHandlersRef: Ref[Map[KeyStroke, URIO[Env, EventResult]]],
+    inputHistoryRef: Ref[InputHistory],
     searchDebouncer: Debouncer[Env, Nothing, Unit],
     renderQueue: Queue[SearchResults[Any]],
     buffer: StringBuilder
@@ -70,6 +71,8 @@ final case class CliTerminal[T <: Terminal](
       },
       new KeyStroke(KeyType.ArrowDown) -> moveCommandCursor(1),
       new KeyStroke(KeyType.ArrowUp) -> moveCommandCursor(-1),
+      new KeyStroke(KeyType.ArrowUp, false, false, true) -> recallInput(1),
+      new KeyStroke(KeyType.ArrowDown, false, false, true) -> recallInput(-1),
       new KeyStroke(KeyType.ArrowLeft) -> atTextCursor { column =>
         ZIO.when(column > 0)(textCursorRef.update(_.offsetColumnBy(-1, -widthAt(column - 1))))
       },
@@ -82,6 +85,17 @@ final case class CliTerminal[T <: Terminal](
     searchResultsRef.get.flatMap { results =>
       commandCursorRef.update(cursor => ((cursor + delta) min (results.previews.length - 1)) max 0)
     }.as(EventResult.Success)
+
+  // Shows an older (positive `delta`) or newer input that was run
+  private def recallInput(delta: Int): UIO[EventResult] =
+    (for {
+      input   <- ZIO.succeed(buffer.toString)
+      history <- inputHistoryRef.updateAndGet(_.saveDraft(input))
+      _       <- ZIO.foreachDiscard(history.step(delta, input)) { text =>
+             ZIO.succeed(buffer.replace(0, buffer.length, text)) *>
+               textCursorRef.set(TextCursor.unit.offsetColumnBy(text.length, text.map(TextUtils.charWidth).sum))
+           }
+    } yield ()).as(EventResult.Success)
 
   private def atTextCursor(f: Int => UIO[Any]): UIO[EventResult] =
     textCursorRef.get.flatMap(cursor => f(cursor.logical.column)).as(EventResult.Success)
@@ -159,7 +173,7 @@ final case class CliTerminal[T <: Terminal](
 
   def runSelected(results: SearchResults[Any], cursorIndex: Int): RIO[Env, Option[PreviewResult[Any]]] =
     ZIO.foreach(results.previews.lift(cursorIndex)) { preview =>
-      (preview.moreResults match {
+      inputHistoryRef.update(_.add(results.searchTerm)) *> (preview.moreResults match {
         case more: MoreResults.Remaining[Any] @unchecked if more.totalRemaining.forall(_ > 0) =>
           for {
             // TODO: Log defects (need file logging for this)
@@ -275,6 +289,7 @@ object CliTerminal {
       textCursorRef    <- Ref.make(TextCursor.unit)
       searchResultsRef <- Ref.make(SearchResults.empty[Any])
       keyHandlersRef   <- Ref.make(Map.empty[KeyStroke, URIO[Env, EventResult]])
+      inputHistoryRef  <- Ref.make(InputHistory.empty)
       searchDebouncer  <- SearchDebouncer.make
       renderQueue      <- Queue.sliding[SearchResults[Any]](1)
     } yield CliTerminal(
@@ -285,6 +300,7 @@ object CliTerminal {
       textCursorRef,
       searchResultsRef,
       keyHandlersRef,
+      inputHistoryRef,
       searchDebouncer,
       renderQueue,
       new StringBuilder()

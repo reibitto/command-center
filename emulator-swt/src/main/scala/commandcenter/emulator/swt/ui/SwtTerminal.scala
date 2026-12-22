@@ -117,6 +117,11 @@ final case class SwtTerminal(
           case SWT.ESC                       => fork(onPress(resetAndHide))
           case SWT.ARROW_DOWN if e.isAltDown => fork(invoke(terminal.outputBox.setFocus()))
 
+          case SWT.ARROW_UP | SWT.ARROW_DOWN if e.isShiftDown =>
+            e.doit = false // Must be set synchronously in the SWT callback, so it can't be part of the effect
+
+            fork(recallInput(if (e.keyCode == SWT.ARROW_UP) 1 else -1))
+
           case SWT.ARROW_DOWN =>
             e.doit = false // Must be set synchronously in the SWT callback, so it can't be part of the effect
 
@@ -259,6 +264,14 @@ final case class SwtTerminal(
   def invokeReturn[A](effect: => A): Task[A] =
     ZIO.async { cb =>
       terminal.display.asyncExec(() => cb(Exit.fromTry(Try(effect))))
+    }
+
+  protected def updateInput(f: String => Option[String]): UIO[Unit] =
+    invoke {
+      f(terminal.inputBox.getText).foreach { text =>
+        terminal.inputBox.setText(text)
+        terminal.inputBox.setSelection(text.length)
+      }
     }
 
   def reset: URIO[Env, Unit] =

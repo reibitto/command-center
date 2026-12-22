@@ -206,6 +206,14 @@ final case class SwingTerminal(
       }
     }
 
+  protected def updateInput(f: String => Option[String]): UIO[Unit] =
+    onEdt {
+      f(inputTextField.getText).foreach { text =>
+        inputTextField.setText(text)
+        inputTextField.setCaretPosition(text.length)
+      }
+    }.orDie
+
   def reset: URIO[Env, Unit] =
     for {
       _ <- commandCursorRef.set(0)
@@ -251,6 +259,10 @@ final case class SwingTerminal(
         case KeyEvent.VK_ESCAPE =>
           pressedActionKey = Some(KeyEvent.VK_ESCAPE)
           onPress(resetAndHide)
+
+        case KeyEvent.VK_UP | KeyEvent.VK_DOWN if e.isShiftDown =>
+          e.consume()
+          recallInput(if (e.getKeyCode == KeyEvent.VK_UP) 1 else -1).unless(inputTextField.isComposing).unit
 
         case KeyEvent.VK_DOWN =>
           e.consume() // Not ideal to have it outside the for-comprehension, but wrapping this in UIO will not work

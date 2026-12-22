@@ -5,11 +5,14 @@ import commandcenter.emulator.tray.{Tray, TrayMenu, TrayMenuItem}
 import commandcenter.event.{KeyModifier, KeyboardShortcut}
 import commandcenter.locale.Language
 import commandcenter.tools.Tools
+import commandcenter.ui.InputHistory
 import commandcenter.util.{Debouncer, OS}
 import commandcenter.view.Rendered
 import commandcenter.CCRuntime.Env
 import fansi.Color
 import zio.*
+
+import java.util.concurrent.atomic.AtomicReference
 
 abstract class BaseGuiTerminal extends GuiTerminal {
 
@@ -22,6 +25,20 @@ abstract class BaseGuiTerminal extends GuiTerminal {
 
   // Bumped on every open and hide so a pending delayed reopen can detect it was superseded
   private val windowGeneration: Ref[Long] = Unsafe.unsafe(implicit u => Ref.unsafe.make(0L))
+
+  // Not a `Ref`, so it can be used in the same UI-thread step that reads and replaces the input
+  private val inputHistory: AtomicReference[InputHistory] = new AtomicReference(InputHistory.empty)
+
+  private def addToHistory(input: String): UIO[Unit] = ZIO.succeed(inputHistory.updateAndGet(_.add(input))).unit
+
+  /** Replaces the input text if `f` returns one. Both happen in a single
+    * UI-thread step, so repeated key presses can't see an outdated text.
+    */
+  protected def updateInput(f: String => Option[String]): UIO[Unit]
+
+  // Shows an older (positive `delta`) or newer input that was run
+  protected def recallInput(delta: Int): UIO[Unit] =
+    updateInput(input => inputHistory.updateAndGet(_.saveDraft(input)).step(delta, input))
 
   def init: RIO[Env, Unit] = Conf.get(_.display.opacity).flatMap(setOpacity) *> updateTray
 
@@ -121,7 +138,7 @@ abstract class BaseGuiTerminal extends GuiTerminal {
       matches = results.previews.filter(_.shortcuts.contains(shortcutPressed))
       // The selected preview wins over a higher-scored one when both respond to the shortcut
       _ <- selected.filter(matches.contains).orElse(matches.maxByOption(_.score)) match {
-             case Some(preview) => runPreview(preview, selected)
+             case Some(preview) => addToHistory(results.searchTerm) *> runPreview(preview, selected)
              case None          => runGlobalShortcut(shortcutPressed, selected)
            }
     } yield ()
@@ -168,6 +185,7 @@ abstract class BaseGuiTerminal extends GuiTerminal {
 
       case previewOpt @ Some(preview) =>
         for {
+          _ <- addToHistory(results.searchTerm)
           _ <- (hide *> deactivate.ignore).when(preview.runOption != RunOption.RemainOpen)
           _ <- preview.moreResults match {
                  case more: MoreResults.Remaining[Any] @unchecked if more.totalRemaining.forall(_ > 0) =>
