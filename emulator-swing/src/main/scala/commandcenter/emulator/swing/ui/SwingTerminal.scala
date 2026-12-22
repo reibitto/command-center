@@ -3,6 +3,7 @@ package commandcenter.emulator.swing.ui
 import commandcenter.*
 import commandcenter.command.*
 import commandcenter.emulator.swing.event.KeyboardShortcutUtil
+import commandcenter.emulator.swing.ui.SwingTerminal.onEdt
 import commandcenter.emulator.util.{AnsiRun, AppIcon, WindowsIme}
 import commandcenter.event.KeyModifier
 import commandcenter.tools.Tools
@@ -30,6 +31,8 @@ final case class SwingTerminal(
 )(implicit runtime: Runtime[Env])
     extends BaseGuiTerminal {
   val terminalType: TerminalType = TerminalType.Swing
+
+  protected val tray: SwingTray = new SwingTray("Command Center", runtime.unsafeFork(_))
 
   val theme = CCTheme.default
   val document = new DefaultStyledDocument
@@ -204,13 +207,6 @@ final case class SwingTerminal(
       }
     }
 
-  // Runs `f` on the EDT and waits for it. Runs inline if already on the EDT, where waiting would deadlock.
-  private def onEdt[A](f: => A): Task[A] =
-    ZIO.suspendSucceed {
-      if (SwingUtilities.isEventDispatchThread) ZIO.attempt(f)
-      else ZIO.async[Any, Throwable, A](cb => SwingUtilities.invokeLater(() => cb(Exit.fromTry(Try(f)))))
-    }
-
   def reset: URIO[Env, Unit] =
     for {
       _ <- commandCursorRef.set(0)
@@ -306,6 +302,9 @@ final case class SwingTerminal(
   frame.setMinimumSize(new Dimension(runtime.unsafeRunOrThrow(getPreferredFrameWidth), 20))
   frame.pack()
 
+  // `System.exit` would deadlock here: it waits for `ZIOApp` to shut down, which waits for the fiber that called it
+  protected def exit: UIO[Unit] = closePromise.succeed(()).unit
+
   def open: RIO[Env, Unit] =
     for {
       conf <- Conf.config
@@ -368,6 +367,7 @@ final case class SwingTerminal(
                outputTextPane.setFont(font)
              }
            }
+      _ <- updateTray
     } yield ()
 
   def getPreferredFont: URIO[Conf, Font] = {
@@ -402,6 +402,13 @@ final case class SwingTerminal(
 }
 
 object SwingTerminal {
+
+  // Runs `f` on the EDT and waits for it. Runs inline if already on the EDT, where waiting would deadlock.
+  private[ui] def onEdt[A](f: => A): Task[A] =
+    ZIO.suspendSucceed {
+      if (SwingUtilities.isEventDispatchThread) ZIO.attempt(f)
+      else ZIO.async[Any, Throwable, A](cb => SwingUtilities.invokeLater(() => cb(Exit.fromTry(Try(f)))))
+    }
 
   def create: RIO[Scope & Env, SwingTerminal] =
     for {

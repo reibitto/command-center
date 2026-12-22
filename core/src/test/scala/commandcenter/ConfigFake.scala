@@ -27,7 +27,8 @@ final case class ConfigFake() extends Conf {
         alternateOpacity = None
       ),
       keyboard = KeyboardConfig(KeyboardShortcut.empty, None, KeyboardShortcut.empty),
-      globalActions = Vector.empty
+      globalActions = Vector.empty,
+      tray = TrayConfig.default
     )
   )
 

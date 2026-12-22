@@ -146,6 +146,19 @@ object Command {
       case None => ZIO.none
     }
 
+  /** Finds what would run when `input` is typed and enter is pressed. Fallbacks
+    * (e.g. searching the web for the raw input) don't count, since they'd do
+    * something unrelated if the intended command isn't available.
+    */
+  def searchTopMatch[A](
+      commands: Vector[Command[A]],
+      aliases: Map[String, List[String]],
+      input: String,
+      context: CommandContext
+  ): URIO[Env, Option[PreviewResult[A]]] =
+    // Released right away since the preview is only run, never paged
+    search(commands, aliases, input, context).flatMap(r => r.release.as(r.previews.find(!_.isFallback)))
+
   /** Synthesizes a single combined entry that, when run, sequentially runs the
     * top (highest-scored) match of every statement, in the order they were
     * typed.

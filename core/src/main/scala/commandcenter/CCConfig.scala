@@ -22,7 +22,8 @@ final case class CCConfig(
     general: GeneralConfig,
     display: DisplayConfig,
     keyboard: KeyboardConfig,
-    globalActions: Vector[GlobalAction]
+    globalActions: Vector[GlobalAction],
+    tray: TrayConfig
 )
 
 object CCConfig {
@@ -44,13 +45,16 @@ object CCConfig {
       displayConfig  <- ZIO.fromEither(config.as[DisplayConfig]("display"))
       keyboardConfig <- ZIO.fromEither(config.as[KeyboardConfig]("keyboard"))
       globalActions  <- ZIO.fromEither(config.get[Vector[GlobalAction]]("globalActions"))
+      trayConfig     <- if (config.hasPath("tray")) ZIO.fromEither(config.as[TrayConfig]("tray"))
+                    else ZIO.succeed(TrayConfig.default)
     } yield CCConfig(
       commands.toVector,
       aliases,
       generalConfig,
       displayConfig,
       keyboardConfig,
-      globalActions.filter(_.shortcut.nonEmpty)
+      globalActions.filter(_.shortcut.nonEmpty),
+      trayConfig
     )
 
   private def envConfigFile: ZIO[Any, Option[SecurityException], File] =
@@ -143,6 +147,29 @@ object KeyboardConfig {
         c.getOrElse("outputLookupShortcut")(KeyboardShortcut(KeyCode.E, Set(KeyModifier.Alt)))
     } yield KeyboardConfig(openShortcut, suspendShortcut, outputLookupShortcut)
   }
+}
+
+final case class TrayConfig(enabled: Boolean, items: Vector[TrayItemConfig])
+
+object TrayConfig {
+  val default: TrayConfig = TrayConfig(enabled = true, items = Vector.empty)
+
+  implicit val decoder: Decoder[TrayConfig] = Decoder.instance { c =>
+    for {
+      enabled <- c.getOrElse("enabled")(default.enabled)
+      items   <- c.getOrElse("items")(default.items)
+    } yield TrayConfig(enabled, items)
+  }
+}
+
+/** @param command
+  *   Anything that can be typed into Command Center, including aliases
+  */
+final case class TrayItemConfig(name: String, command: String)
+
+object TrayItemConfig {
+
+  implicit val decoder: Decoder[TrayItemConfig] = Decoder.forProduct2("name", "command")(TrayItemConfig.apply)
 }
 
 // TODO: Make this an ADT with special configs for each case

@@ -22,7 +22,7 @@ object Main extends ZIOApp {
     (for {
       config   <- Conf.load
       terminal <- SwingTerminal.create
-      _        <- GlobalActions.setup(config)(terminal.openAndActivate(config.general.reopenDelay))
+      _        <- GlobalActions.setup(config)(terminal.openActivated)
       _        <- terminal.closePromise.await
     } yield ()).tapErrorCause(ZIO.logFatalCause(_))
   }

@@ -1,7 +1,8 @@
 package commandcenter
 
 import commandcenter.command.*
-import commandcenter.event.{KeyboardShortcut, KeyModifier}
+import commandcenter.emulator.tray.{Tray, TrayMenu, TrayMenuItem}
+import commandcenter.event.{KeyModifier, KeyboardShortcut}
 import commandcenter.locale.Language
 import commandcenter.tools.Tools
 import commandcenter.util.{Debouncer, OS}
@@ -15,11 +16,14 @@ abstract class BaseGuiTerminal extends GuiTerminal {
   def searchDebouncer: Debouncer[Env, Nothing, Unit]
   def commandCursorRef: Ref[Int]
   def searchResultsRef: Ref[SearchResults[Any]]
+  protected def tray: Tray
+
+  protected def exit: UIO[Unit]
 
   // Bumped on every open and hide so a pending delayed reopen can detect it was superseded
   private val windowGeneration: Ref[Long] = Unsafe.unsafe(implicit u => Ref.unsafe.make(0L))
 
-  def init: RIO[Env, Unit] = Conf.get(_.display.opacity).flatMap(setOpacity)
+  def init: RIO[Env, Unit] = Conf.get(_.display.opacity).flatMap(setOpacity) *> updateTray
 
   final def hide: URIO[Env, Unit] = windowGeneration.update(_ + 1) *> hideWindow
 
@@ -69,6 +73,34 @@ abstract class BaseGuiTerminal extends GuiTerminal {
       _          <- open *> activate
       _          <- ZIO.foreachDiscard(reopenDelay) { delay =>
              (open *> activate).whenZIO(windowGeneration.get.map(_ == generation)).delay(delay)
+           }
+    } yield ()
+
+  def openActivated: RIO[Env, Unit] = Conf.get(_.general.reopenDelay).flatMap(openAndActivate)
+
+  protected def updateTray: URIO[Env, Unit] =
+    Conf
+      .get(_.tray)
+      .flatMap(config => if (config.enabled) tray.show(trayMenu(config)) else tray.hide)
+      .catchAllCause(ZIO.logWarningCause("Failed to update the system tray", _))
+
+  private def trayMenu(config: TrayConfig): TrayMenu =
+    TrayMenu(
+      open = TrayMenuItem("Open", openActivated.catchAllCause(ZIO.logWarningCause("Failed to open from the tray", _))),
+      custom = config.items.map(item => TrayMenuItem(item.name, runTrayItem(item))),
+      exit = TrayMenuItem("Exit", exit)
+    )
+
+  private def runTrayItem(item: TrayItemConfig): URIO[Env, Unit] =
+    for {
+      config <- Conf.config
+      context = CommandContext(Language.detect(item.command), this, 1.0)
+      previewOpt <- Command.searchTopMatch(config.commands, config.aliases, item.command, context)
+      _          <- previewOpt match {
+             case Some(preview) => preview.onRunSandboxedLogged *> exit.when(preview.runOption == RunOption.Exit)
+             case None          =>
+               val message = s"No command matches `${item.command}`"
+               ZIO.logWarning(s"Tray item `${item.name}`: $message") *> Tools.notify(message, item.name).ignoreLogged
            }
     } yield ()
 
@@ -143,12 +175,15 @@ abstract class BaseGuiTerminal extends GuiTerminal {
                      _                    <- preview.runSandboxedLogged(modifiers).forkDaemon
                      (morePreviews, rest) <- more.nextPage.mapError(_.toThrowable)
                      // The entry becomes the "More" row, with the count updated
-                     nextSource = rest.map(r => preview.rendered(Rendered.Ansi(Color.Yellow(r.moreMessage))).moreResults(r))
+                     nextSource =
+                       rest.map(r => preview.rendered(Rendered.Ansi(Color.Yellow(r.moreMessage))).moreResults(r))
                      _ <- spliceMore(Some(results), cursorIndex, morePreviews, nextSource)
                    } yield ()
 
                  case _ =>
-                   preview.runSandboxedLogged(modifiers).forkDaemon *> reset.when(preview.runOption != RunOption.RemainOpen)
+                   preview.runSandboxedLogged(modifiers).forkDaemon *> reset.when(
+                     preview.runOption != RunOption.RemainOpen
+                   )
                }
         } yield previewOpt
     }
@@ -159,9 +194,7 @@ abstract class BaseGuiTerminal extends GuiTerminal {
       previousResults <- searchResultsRef.get
       cursorIndex     <- commandCursorRef.get
       resultOpt       <- runIndex(previousResults, cursorIndex, modifiers).orElseSucceed(None)
-      _               <- ZIO.whenCase(resultOpt.map(_.runOption)) { case Some(RunOption.Exit) =>
-             ZIO.succeed(java.lang.System.exit(0)).forkDaemon
-           }
+      _               <- exit.when(resultOpt.map(_.runOption).contains(RunOption.Exit))
     } yield ()
 
   def deactivate: RIO[Tools, Unit] =

@@ -208,6 +208,39 @@ object SearchSpec extends CommandBaseSpec {
           } yield assertTrue(results.previews.headOption.exists(_.score > Scores.low))
         }
       ),
+      suite("searchTopMatch")(
+        test("runs every statement of an alias") {
+          val aliases = Map("ss" -> List("cmda; cmdb"))
+
+          for {
+            order <- Ref.make(List.empty[String])
+            commands = Vector(trackingCommand("cmda", order), trackingCommand("cmdb", order), noiseCommand("noise"))
+            preview <- Command.searchTopMatch(commands, aliases, "ss", defaultCommandContext)
+            _       <- ZIO.foreachDiscard(preview)(_.onRunSandboxedLogged)
+            ran     <- order.get
+          } yield assertTrue(ran == List("cmda", "cmdb"))
+        },
+        test("skips fallbacks, even if nothing else matches") {
+          val fallback: Command[String] = new Command[String] {
+            val commandType: CommandType = CommandType.SearchUrlCommand
+            def commandNames: List[String] = List("web")
+            def title: String = "Web"
+
+            def preview(searchInput: SearchInput): ZIO[Env, CommandError, PreviewResults[String]] =
+              ZIO.succeed(PreviewResults.one(Preview("web").score(Scores.veryHigh(searchInput.context)).asFallback))
+          }
+
+          for {
+            order <- Ref.make(List.empty[String])
+            cmda = trackingCommand("cmda", order)
+            matched   <- Command.searchTopMatch(Vector(fallback, cmda), Map.empty, "cmda", defaultCommandContext)
+            unmatched <- Command.searchTopMatch(Vector(fallback, cmda), Map.empty, "other", defaultCommandContext)
+          } yield assertTrue(
+            matched.collect { case p: PreviewResult.Some[String] => p.result }.contains("cmda"),
+            unmatched.isEmpty
+          )
+        }
+      ),
       suite("stable sort on score ties")(
         test("a command defined earlier in the config keeps ranking above a same-scoring one defined later") {
           // `search` runs commands in parallel (for speed) but must still break score ties by config/definition

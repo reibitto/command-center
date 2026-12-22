@@ -30,6 +30,8 @@ final case class SwtTerminal(
     extends BaseGuiTerminal {
   val terminalType: TerminalType = TerminalType.Swt
 
+  protected val tray: SwtTray = new SwtTray(terminal.display, terminal.shell, fork)
+
   // UI-thread only: line start offsets of the text currently shown in `outputBox`
   private var displayedLineStarts: Vector[Int] = Vector.empty
 
@@ -131,6 +133,8 @@ final case class SwtTerminal(
         }
     })
   }
+
+  protected def exit: UIO[Unit] = ZIO.succeed(java.lang.System.exit(0)).forkDaemon.unit
 
   private def fork(effect: URIO[Env, Any]): Unit = runtime.unsafeFork(effect)
 
@@ -236,7 +240,7 @@ final case class SwtTerminal(
       _ <- replaceResults(SearchResults.empty)
     } yield ()
 
-  def openActivated: RIO[Env, Unit] =
+  override def openActivated: RIO[Env, Unit] =
     for {
       consecutiveOpenCount <- consecutiveOpenCountRef.updateAndGet(_ + 1)
       config               <- Conf.config
@@ -296,6 +300,7 @@ final case class SwtTerminal(
              // SWT fonts are native resources and must be disposed explicitly.
              if (previousFont != preferredFont) previousFont.dispose()
            }
+      _ <- updateTray
     } yield ()
 }
 
