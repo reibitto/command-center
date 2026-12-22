@@ -31,7 +31,7 @@ object V {
 
   val slf4j = "1.7.30"
 
-  val sttp = "3.11.0"
+  val sttp = "3.11.1"
 
   val swt = "3.136.0"
 
