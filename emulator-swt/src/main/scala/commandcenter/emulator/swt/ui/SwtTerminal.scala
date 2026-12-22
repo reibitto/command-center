@@ -179,12 +179,19 @@ final case class SwtTerminal(
                displayedLineStarts = snapshot.lineStarts
              }
 
-             val newSize = terminal.shell.computeSize(config.display.width, SWT.DEFAULT)
+             val maxHeight = config.display.maxHeight
 
-             // The scrollbar displays as scrollable even if it's the exact size, so add one more pixel to prevent that.
-             val newHeight = newSize.y + 1
+             // Measuring lays out every line, which is slow. Skip it if the lines can't fit even without wrapping
+             // (custom fonts can be smaller than the line height).
+             val exceedsMaxHeight = snapshot.customFonts.isEmpty && terminal.outputBox.getVisible &&
+               terminal.outputBox.getLineCount * terminal.outputBox.getLineHeight >= maxHeight
 
-             terminal.shell.setSize(config.display.width, newHeight min config.display.maxHeight)
+             val newHeight =
+               if (exceedsMaxHeight) maxHeight
+               // The scrollbar displays as scrollable even if it's the exact size, so add one more pixel to prevent that.
+               else (terminal.shell.computeSize(config.display.width, SWT.DEFAULT).y + 1) min maxHeight
+
+             terminal.shell.setSize(config.display.width, newHeight)
 
              terminal.outputBox.setSelection(snapshot.scrollToPosition)
            }

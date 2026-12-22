@@ -78,7 +78,7 @@ object Command {
       ) { scope =>
         scope
           .extend[Env](
-            ZIO.foreach(Chunk.fromIterable(expandAliases(aliases, input)))(
+            ZIO.foreachPar(Chunk.fromIterable(expandAliases(aliases, input)))(
               searchCandidate(commands, aliases, _, context)
             )
           )
@@ -214,8 +214,9 @@ object Command {
                   case PreviewResults.Multiple(rs)    => ZIO.succeed(rs)
                   case p: PreviewResults.Paginated[A] =>
                     for {
-                      reader          <- PageReader.make(p.results)
-                      (page, hasMore) <- reader.nextPage(p.initialPageSize)
+                      reader <- PageReader.make(p.results)
+                      // A single-row page is only there to load the rest on demand, so don't start loading it yet
+                      (page, hasMore) <- reader.nextPage(p.initialPageSize, lookAhead = p.initialPageSize > 1)
                     } yield page match {
                       case beforeLast :+ last if hasMore =>
                         val more = MoreResults.Remaining(

@@ -15,15 +15,16 @@ object Sttp {
     ZIO.serviceWithZIO[Sttp](_.send(request))
 }
 
-final case class SttpLive(backend: SttpBackend[Task, ZioStreams]) extends Sttp {
+final case class SttpLive(backend: Task[SttpBackend[Task, ZioStreams]]) extends Sttp {
 
   def send[T](request: RequestT[Identity, T, ZioStreams]): Task[Response[T]] =
-    request.send(backend)
+    backend.flatMap(request.send(_))
 }
 
 object SttpLive {
 
   def make: ZLayer[Any, Throwable, Sttp] =
-    ZLayer.scoped(HttpClientZioBackend.scoped().map(SttpLive(_)))
+    // In the background, since setting up TLS is slow and nothing needs it during startup
+    ZLayer.scoped(HttpClientZioBackend.scoped().forkScoped.map(fiber => SttpLive(fiber.join)))
 
 }

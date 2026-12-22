@@ -66,11 +66,12 @@ final class CalculatorUtil(parameters: Parameters) {
   private def startsWithTerm[T: P]: P[BigDecimal] =
     P(for {
       value1 <- term
-      value2 <- P("choose" ~/ term)
-                  .filter(d => isWholeNonNegative(value1) && isWholeNonNegative(d) && value1 >= d)
-                  .map(binomial(value1, _)) |
-                  P("!").filter(_ => isWholeNonNegative(value1)).map(_ => factorial(value1)) |
-                  P(Pass).map(_ => value1)
+      value2 <-
+        P("choose" ~/ term)
+          .filter(canChoose(value1, _))
+          .map(binomial(value1, _)) |
+          P("!").filter(_ => isWholeNonNegative(value1) && value1 <= MaxFactorialSteps).map(_ => factorial(value1)) |
+          P(Pass).map(_ => value1)
     } yield value2)
 
   private def acos[T: P]: P[BigDecimal] = P("acos" ~/ term).map(viaDouble(math.acos))
@@ -88,7 +89,7 @@ final class CalculatorUtil(parameters: Parameters) {
 
   private def choosePrefixed[T: P]: P[BigDecimal] =
     P("choose" ~/ multipleParametersParser(2)).filter { case Seq(n, r) =>
-      isWholeNonNegative(n) && isWholeNonNegative(r) && n >= r
+      canChoose(n, r)
     }.map { case Seq(n, r) =>
       binomial(n, r)
     }
@@ -180,6 +181,9 @@ object CalculatorUtil {
 
   private val mc128 = new MathContext(34)
 
+  // Evaluated on every keystroke and can't be interrupted, so larger inputs would keep a CPU core busy for minutes
+  private val MaxFactorialSteps = 10000
+
   private def viaDouble(f: Double => Double)(b: BigDecimal): BigDecimal = BigDecimal(f(b.doubleValue))
 
   private def bigDecimalCeil(b: BigDecimal): BigDecimal =
@@ -248,6 +252,9 @@ object CalculatorUtil {
   }
 
   private def isWholeNonNegative(b: BigDecimal) = b.isWhole && b >= 0
+
+  private def canChoose(n: BigDecimal, r: BigDecimal): Boolean =
+    isWholeNonNegative(n) && isWholeNonNegative(r) && n >= r && r.min(n - r) <= MaxFactorialSteps
 
   private def binomial(n: BigDecimal, r: BigDecimal): BigDecimal = {
     @tailrec

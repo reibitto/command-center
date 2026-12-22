@@ -21,7 +21,10 @@ object PageReaderSpec extends CommandBaseSpec {
       .map(i => PreviewResult.nothing(Rendered.Ansi(Str(i.toString))))
       .ensuring(closed.set(true))
 
-  def pagedCommand(results: ZStream[Any, Nothing, PreviewResult[Unit]]): Command[Unit] =
+  def pagedCommand(
+      results: ZStream[Any, Nothing, PreviewResult[Unit]],
+      initialPageSize: Int = 3
+  ): Command[Unit] =
     new Command[Unit] {
       val commandType: CommandType = CommandType.ExitCommand
 
@@ -30,7 +33,7 @@ object PageReaderSpec extends CommandBaseSpec {
       def title: String = "Paged"
 
       def preview(searchInput: SearchInput): ZIO[Env, CommandError, PreviewResults[Unit]] =
-        ZIO.succeed(PreviewResults.paginated(results, initialPageSize = 3, morePageSize = 3))
+        ZIO.succeed(PreviewResults.paginated(results, initialPageSize, morePageSize = 3))
     }
 
   def spec: Spec[TestEnvironment & Env, Any] =
@@ -87,6 +90,26 @@ object PageReaderSpec extends CommandBaseSpec {
           pulledCount == 7,
           openBefore,
           closedAfter.contains(true)
+        )
+      },
+      test("a single-row first page doesn't read the rest until asked for more") {
+        for {
+          pulled  <- Ref.make(0)
+          closed  <- Ref.make(false)
+          results <- Command.search(
+                       Vector(pagedCommand(countingStream(pulled, closed), initialPageSize = 1)),
+                       Map.empty,
+                       "paged",
+                       defaultCommandContext
+                     )
+          pulledBefore <- pulled.get
+          more = results.previews.map(_.moreResults).collectFirst { case r: MoreResults.Remaining[?] => r }
+          next <- ZIO.foreach(more)(_.nextPage)
+          _    <- results.release
+        } yield assertTrue(
+          text(results.previews) == Chunk("1"),
+          pulledBefore == 1,
+          next.exists { case (page, rest) => text(page) == Chunk("2", "3", "4") && rest.isDefined }
         )
       }
     )

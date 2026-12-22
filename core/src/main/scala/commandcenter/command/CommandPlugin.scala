@@ -19,6 +19,8 @@ trait CommandPlugin[A <: Command[?]] extends ConfigParserExtensions {
 
 object CommandPlugin {
 
+  private val loadParallelism: Int = 8
+
   def loadAll(
       config: Config,
       path: String
@@ -30,38 +32,40 @@ object CommandPlugin {
         ZIO
           .attempt(config.getConfigList(path).asScala.toList)
           .mapError(CommandPluginError.UnexpectedException.apply)
-      commands <- ZIO.foreach(commandConfigs) { c =>
-                    Command
-                      .parse(c)
-                      .asSome
-                      .catchAll {
-                        case CommandPluginError.PluginNotApplicable(commandType, reason) =>
-                          ZIO
-                            .logDebug(
-                              s"Skipping loading `$commandType` plugin because it's not applicable: $reason"
-                            )
-                            .as(None)
+      commands <- ZIO
+                    .foreachPar(commandConfigs) { c =>
+                      Command
+                        .parse(c)
+                        .asSome
+                        .catchAll {
+                          case CommandPluginError.PluginNotApplicable(commandType, reason) =>
+                            ZIO
+                              .logDebug(
+                                s"Skipping loading `$commandType` plugin because it's not applicable: $reason"
+                              )
+                              .as(None)
 
-                        case CommandPluginError.PluginNotFound(typeName, _) =>
-                          ZIO.logWarning(s"Plugin '$typeName' not found").as(None)
+                          case CommandPluginError.PluginNotFound(typeName, _) =>
+                            ZIO.logWarning(s"Plugin '$typeName' not found").as(None)
 
-                        case CommandPluginError.PluginsNotSupported(typeName) =>
-                          ZIO
-                            .logWarning(
-                              s"Cannot load `$typeName` because external plugins not yet supported for Substrate VM."
-                            )
-                            .as(None)
+                          case CommandPluginError.PluginsNotSupported(typeName) =>
+                            ZIO
+                              .logWarning(
+                                s"Cannot load `$typeName` because external plugins not yet supported for Substrate VM."
+                              )
+                              .as(None)
 
-                        case error: CommandPluginError.UnexpectedException =>
-                          for {
-                            typeName <- ZIO.attempt(c.getString("type")).orElseSucceed("<unknown>")
-                            _        <- ZIO.logWarningCause(
-                                   s"Skipping loading `$typeName` plugin because it failed to load",
-                                   Cause.fail(error.cause)
-                                 )
-                          } yield None
-                      }
-                  }
+                          case error: CommandPluginError.UnexpectedException =>
+                            for {
+                              typeName <- ZIO.attempt(c.getString("type")).orElseSucceed("<unknown>")
+                              _        <- ZIO.logWarningCause(
+                                     s"Skipping loading `$typeName` plugin because it failed to load",
+                                     Cause.fail(error.cause)
+                                   )
+                            } yield None
+                        }
+                    }
+                    .withParallelism(loadParallelism)
     } yield commands.flatten.filter(c => c.supportedOS.isEmpty || c.supportedOS.contains(OS.os))
   }
 

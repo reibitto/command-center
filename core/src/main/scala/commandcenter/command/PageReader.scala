@@ -15,16 +15,20 @@ final class PageReader[A] private (
 ) {
 
   /** Returns up to `pageSize` results and whether more remain. Knowing that
-    * takes reading one result ahead, which is kept for the next page.
+    * takes reading one result ahead, which is kept for the next page. Without
+    * `lookAhead`, more is assumed to remain unless the stream already ended.
     */
-  def nextPage(pageSize: Int): ZIO[Env, CommandError, (Chunk[PreviewResult[A]], Boolean)] =
+  def nextPage(
+      pageSize: Int,
+      lookAhead: Boolean = true
+  ): ZIO[Env, CommandError, (Chunk[PreviewResult[A]], Boolean)] =
     lock.withPermit {
       for {
         state  <- stateRef.get
-        filled <- fill(state, pageSize + 1)
+        filled <- fill(state, if (lookAhead) pageSize + 1 else pageSize)
         (page, rest) = filled.buffer.splitAt(pageSize)
         _ <- stateRef.set(filled.copy(buffer = rest))
-      } yield (page, rest.nonEmpty)
+      } yield (page, rest.nonEmpty || (!lookAhead && !filled.done))
     }
 
   private def fill(state: PageReader.State[A], size: Int): ZIO[Env, CommandError, PageReader.State[A]] =

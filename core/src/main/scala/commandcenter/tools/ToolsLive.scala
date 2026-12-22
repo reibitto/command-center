@@ -20,10 +20,12 @@ final case class ToolsLive(scriptCache: ZCache[String, String]) extends Tools {
       case _          => (message, title) => PCommand("notify-send", title, message).string
     }
 
-  // Headless environments don't have a clipboard and throw `HeadlessException`. A native image on macOS can't load AWT.
+  // Headless environments don't have a clipboard and throw `HeadlessException`. Not loaded on macOS, which doesn't use it.
   private val clipboard: Option[Clipboard] =
-    try Some(Toolkit.getDefaultToolkit.getSystemClipboard)
-    catch { case NonFatal(_) | _: LinkageError => None }
+    if (OS.os == OS.MacOS) None
+    else
+      try Some(Toolkit.getDefaultToolkit.getSystemClipboard)
+      catch { case NonFatal(_) | _: LinkageError => None }
 
   // Non-ASCII text gets garbled in other locales
   private val macClipboardEnv: Map[String, String] = Map("LC_ALL" -> "en_US.UTF-8")

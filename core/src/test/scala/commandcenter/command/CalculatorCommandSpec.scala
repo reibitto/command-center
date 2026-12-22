@@ -182,6 +182,15 @@ object CalculatorCommandSpec extends CommandBaseSpec {
         test("prefixed choose") {
           value("choose(5;2)").map(v => assertTrue(v == BigDecimal(10)))
         },
+        test("factorials and binomials that would take too long are rejected") {
+          for {
+            factorial <- notApplicable("1000000!")
+            infix     <- notApplicable("1000000choose500000")
+            prefixed  <- notApplicable("choose(1000000;500000)")
+            // Large, but only takes 2 steps
+            cheap <- value("choose(1000000;999998)")
+          } yield assertTrue(factorial, infix, prefixed, cheap == BigDecimal(499999500000L))
+        },
         test("choose rejects r > n") {
           notApplicable("choose(2;5)").map(assertTrue(_))
         },

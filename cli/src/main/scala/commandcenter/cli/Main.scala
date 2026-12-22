@@ -4,7 +4,7 @@ import commandcenter.*
 import commandcenter.command.*
 import commandcenter.shortcuts.Shortcuts
 import commandcenter.ui.{CliTerminal, EventResult}
-import commandcenter.util.EnvironmentSetup
+import commandcenter.util.{EnvironmentSetup, OS}
 import commandcenter.CCRuntime.Env
 import zio.*
 import zio.stream.ZStream
@@ -38,7 +38,8 @@ object Main extends ZIOApp {
 
   def run: ZIO[ZIOAppArgs & Scope & Environment, Any, Unit] =
     (for {
-      _      <- ZIO.succeed(EnvironmentSetup.setup())
+      // Only affects the AWT clipboard, which isn't used on macOS and would take a while to load
+      _      <- ZIO.succeed(EnvironmentSetup.setup()).unless(OS.os == OS.MacOS)
       args   <- ZIOAppArgs.getArgs
       config <- Conf.load
       _      <- CliArgs.rootCommand

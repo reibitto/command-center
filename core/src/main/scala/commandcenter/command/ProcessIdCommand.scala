@@ -26,7 +26,9 @@ final case class ProcessIdCommand(commandNames: List[String]) extends Command[Un
                          .asScala
                          .toSeq
                          .flatMap { p =>
-                           (p.info.command.toScala, p.info.startInstant.toScala) match {
+                           val info = p.info // Queries the OS on every call
+
+                           (info.command.toScala, info.startInstant.toScala) match {
                              case (Some(command), Some(startTime)) =>
                                Some(ProcessInfo(p.pid(), command, startTime))
 

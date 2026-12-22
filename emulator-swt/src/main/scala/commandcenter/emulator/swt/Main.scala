@@ -10,6 +10,7 @@ import zio.*
 object Main {
 
   def main(args: Array[String]): Unit = {
+    // Must stay first on macOS: it loads AWT on the main thread, which deadlocks once that thread waits in `run` below
     EnvironmentSetup.setup()
 
     // SWT's UI loop must run on the main thread, so the UI setup and loop are plain calls between separate
