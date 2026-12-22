@@ -1,18 +1,17 @@
 package commandcenter.tools
 
 import commandcenter.cache.ZCache
-import commandcenter.util.{AppleScript, OS, PowerShellScript}
+import commandcenter.util.{AppleScript, OS, ObjectiveC, PowerShellScript}
 import zio.*
-import zio.process.Command as PCommand
+import zio.process.{Command as PCommand, ProcessInput}
 
 import java.awt.datatransfer.{Clipboard, DataFlavor, StringSelection}
 import java.awt.Toolkit
-import java.io.{BufferedInputStream, File, InputStream}
+import java.io.{BufferedInputStream, InputStream}
 import javax.sound.sampled.{AudioSystem, FloatControl, LineEvent}
 import scala.util.Try
 
-// TODO: Handle Windows and Linux cases. Perhaps fallback to doing nothing since this is only needed for macOS for now.
-final case class ToolsLive(pid: Long, toolsPath: Option[File], scriptCache: ZCache[String, String]) extends Tools {
+final case class ToolsLive(scriptCache: ZCache[String, String]) extends Tools {
 
   private val notifyFn: (String, String) => Task[String] =
     OS.os match {
@@ -30,27 +29,18 @@ final case class ToolsLive(pid: Long, toolsPath: Option[File], scriptCache: ZCac
     Semaphore.unsafe.make(1)
   }
 
-  def processId: Long = pid
+  // NSApplicationActivateIgnoringOtherApps
+  def activate: Task[Unit] = sendToMacApp("activateWithOptions:", Long.box(2))
 
-  def activate: Task[Unit] =
-    toolsPath match {
-      case Some(ccTools) => PCommand(ccTools.getAbsolutePath, "activate", pid.toString).exitCode.unit
-      case None          =>
-        AppleScript
-          .runScript(s"""
-                        |tell application "System Events"
-                        | set frontmost of the first process whose unix id is $processId to true
-                        |end tell
-                        |""".stripMargin)
-          .unit
-    }
+  // Unlike hiding the window, this also gives the focus back to the previous app
+  def hide: Task[Unit] = sendToMacApp("hide")
 
-  def hide: Task[Unit] =
-    toolsPath match {
-      case Some(ccTools) => PCommand(ccTools.getAbsolutePath, "hide", pid.toString).exitCode.unit
-      // TODO: Fallback to AppleScript if macOS
-      case None => ZIO.unit
-    }
+  // Does nothing on other platforms, where showing and hiding the window is enough
+  private def sendToMacApp(message: String, args: AnyRef*): Task[Unit] =
+    ZIO.attempt {
+      val app = ObjectiveC.send(ObjectiveC.classNamed("NSRunningApplication"), "currentApplication")
+      ObjectiveC.send(app, message, args*)
+    }.when(OS.os == OS.MacOS).unit
 
   def getClipboard: Task[String] =
     ZIO
@@ -66,11 +56,16 @@ final case class ToolsLive(pid: Long, toolsPath: Option[File], scriptCache: ZCac
       .orElseSucceed("")
 
   def setClipboard(text: String): Task[Unit] =
-    toolsPath match {
-      case Some(ccTools) =>
-        PCommand(ccTools.getAbsolutePath, "set-clipboard", text).exitCode.unit
+    OS.os match {
+      // Unlike AWT, this also works in a native image
+      case OS.MacOS =>
+        PCommand("pbcopy")
+          .env(Map("LC_ALL" -> "en_US.UTF-8")) // Non-ASCII text gets garbled in other locales
+          .stdin(ProcessInput.fromUTF8String(text))
+          .successfulExitCode
+          .unit
 
-      case None =>
+      case _ =>
         ZIO
           .foreach(clipboard) { c =>
             clipboardSemaphore.withPermit {
@@ -113,22 +108,6 @@ object ToolsLive {
 
   def make: TaskLayer[Tools] =
     ZLayer {
-      for {
-        pid <- ZIO.attempt(ProcessHandle.current.pid)
-        toolsPath = sys.env.get("COMMAND_CENTER_TOOLS_PATH").map(new File(_)).orElse {
-                      Try(java.lang.System.getProperty("user.home")).toOption
-                        .map(home => new File(home, ".command-center/cc-tools"))
-                        .filter(_.exists())
-                    }
-        // cc-tools CLI program is recommended for a better user experience for macOS. Particularly for the better
-        // activate/hide support.
-        _ <- ZIO
-               .logWarning("No Command Center tools program found for macOS")
-               .when(
-                 toolsPath.isEmpty && OS.os == OS.MacOS
-               )
-        runtime <- ZIO.runtime[Any]
-        scriptCache = ZCache.ofClasspathResources()(runtime)
-      } yield new ToolsLive(pid, toolsPath, scriptCache)
+      ZIO.runtime[Any].map(runtime => ToolsLive(ZCache.ofClasspathResources()(runtime)))
     }
 }

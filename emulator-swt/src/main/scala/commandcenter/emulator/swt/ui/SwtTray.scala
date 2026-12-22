@@ -1,10 +1,10 @@
 package commandcenter.emulator.swt.ui
 
-import com.sun.jna.{Native, NativeLibrary, Pointer}
 import com.sun.jna.platform.win32.{User32, WinUser}
+import com.sun.jna.Pointer
 import commandcenter.emulator.tray.{Tray, TrayMenu}
 import commandcenter.emulator.util.AppIcon
-import commandcenter.util.OS
+import commandcenter.util.{OS, ObjectiveC}
 import commandcenter.CCRuntime.Env
 import org.eclipse.swt.graphics.{Image, ImageData, ImageDataProvider}
 import org.eclipse.swt.widgets.{Display, Menu, MenuItem, Shell, TrayItem}
@@ -126,9 +126,7 @@ object SwtTray {
   private def markAsTemplate(image: Image): Unit = {
     val nsImage = classOf[Image].getField("handle").get(image)
     val id = nsImage.getClass.getField("id").getLong(nsImage)
-    val objc = NativeLibrary.getInstance("objc")
-    val selector = objc.getFunction("sel_registerName").invokePointer(Array("setTemplate:"))
 
-    objc.getFunction("objc_msgSend").invokeVoid(Array[AnyRef](new Pointer(id), selector, Byte.box(1)))
+    ObjectiveC.send(new Pointer(id), "setTemplate:", Byte.box(1))
   }
 }

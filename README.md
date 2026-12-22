@@ -153,10 +153,6 @@ directly from SBT).
 2. `~/.command-center/application.conf`
 3. `./application.conf`
 
-**Important note**: For the pop-up emulator window to activate and come to the front properly on macOS you need to make sure you
-place the `cc-tools` executable in the proper location. Either place it in `~/.command-center/cc-tools` or define the
-`COMMAND_CENTER_TOOLS_PATH` environment variable if you want to specify a custom location.
-
 ### Installing built-in optional plugins
 
 Command Center comes with some optional plugins. These plugins are optional because they're either too niche or bring in
