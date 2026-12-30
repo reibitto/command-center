@@ -5,38 +5,53 @@ import commandcenter.command.ChessCommand.ChessInterface
 import commandcenter.config.Decoders.*
 import commandcenter.event.KeyboardShortcut
 import commandcenter.tools.Tools
-import commandcenter.util.{ProcessUtil, UrlEncoding}
+import commandcenter.util.{ProcessUtil, ServerStatus, UrlEncoding}
 import commandcenter.CCRuntime.Env
-import enumeratum.{CirceEnum, Enum, EnumEntry}
+import commandcenter.Sttp
+import enumeratum.{Circe, Enum, EnumEntry}
 import enumeratum.EnumEntry.LowerCamelcase
+import io.circe.Decoder
 import zio.*
 
 import java.nio.file.Path
 import scala.util.matching.Regex
 
+/** @param fallback
+  *   used while a custom site is down. Without one, the command isn't listed
+  *   then.
+  * @param siteStatus
+  *   only for a custom site, as the others are always there
+  */
 final case class ChessCommand(
     title: String,
     override val commandNames: List[String],
     override val shortcuts: Set[KeyboardShortcut],
     chessInterface: ChessInterface,
+    fallback: Option[ChessInterface],
+    siteStatus: Option[ServerStatus],
     firefoxPath: Option[Path]
 ) extends Command[Unit] {
   val commandType: CommandType = CommandType.ChessCommand
 
-  def openChessAnalysis(text: String): Task[Unit] = {
+  def openChessAnalysis(chessInterface: ChessInterface, text: String): Task[Unit] = {
     val url = chessInterface.url(chessInterface.parse(text))
 
     ProcessUtil.openBrowser(url, firefoxPath)
   }
 
+  /** The interface to use right now. */
+  def available: URIO[Sttp, Option[ChessInterface]] =
+    ZIO.foreach(siteStatus)(_.isUp).map(isUp => if (isUp.contains(false)) fallback else Some(chessInterface))
+
   def preview(searchInput: SearchInput): ZIO[Env, CommandError, PreviewResults[Unit]] =
     for {
       input         <- searchInput.keyword
+      interface     <- available.someOrFail(CommandError.NotApplicable)
       clipboardText <- Tools.getClipboard.orElseSucceed("").map(_.trim)
     } yield PreviewResults.one(
       Preview.unit
         .onRun(
-          openChessAnalysis(clipboardText)
+          openChessAnalysis(interface, clipboardText)
         )
         .score(Scores.veryHigh(input.context))
     )
@@ -128,7 +143,7 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
     def url(state: Option[ChessState]): String
   }
 
-  object ChessInterface extends Enum[ChessInterface] with CirceEnum[ChessInterface] {
+  object ChessInterface extends Enum[ChessInterface] {
 
     case object Default extends ChessInterface {
 
@@ -181,15 +196,56 @@ object ChessCommand extends CommandPlugin[ChessCommand] {
         }
     }
 
+    /** Any other site, such as a self-hosted one.
+      *
+      * @param siteUrl
+      *   opened if there is nothing to analyze
+      * @param pgnUrlTemplate
+      *   the address for a PGN, which replaces `{query}`
+      * @param fenUrlTemplate
+      *   the same for a FEN
+      */
+    final case class Custom(siteUrl: String, pgnUrlTemplate: Option[String], fenUrlTemplate: Option[String])
+        extends ChessInterface {
+
+      def url(state: Option[ChessState]): String =
+        state.flatMap {
+          case ChessState.Pgn(pgn) => pgnUrlTemplate.map(fill(_, pgn))
+          case ChessState.Fen(fen) => fenUrlTemplate.map(fill(_, fen))
+        }.getOrElse(siteUrl)
+
+      private def fill(template: String, text: String): String =
+        template.replace("{query}", UrlEncoding.queryValue(text))
+    }
+
+    private val customDecoder: Decoder[ChessInterface] =
+      Decoder.forProduct3("url", "pgnUrlTemplate", "fenUrlTemplate")(Custom.apply)
+
+    /** Either the name of an interface or an object that describes a custom
+      * one.
+      */
+    implicit val decoder: Decoder[ChessInterface] =
+      Decoder.instance(c => if (c.value.isObject) c.as(customDecoder) else c.as(Circe.decoder(this)))
+
     lazy val values: IndexedSeq[ChessInterface] = findValues
   }
 
   def make(config: Config): IO[CommandPluginError, ChessCommand] =
+    config
+      .getZIO[ChessInterface]("chessInterface", ChessInterface.Default)
+      .flatMap(make(config, _))
+
+  /** For plugins that bring their own interface. */
+  def make(config: Config, chessInterface: ChessInterface): IO[CommandPluginError, ChessCommand] =
     for {
-      title          <- config.getZIO("title", "Chess Analysis")
-      commandNames   <- commandNames(config)
-      shortcuts      <- shortcuts(config)
-      chessInterface <- config.getZIO[ChessInterface]("chessInterface", ChessInterface.Default)
-      firefoxPath    <- config.getZIO[Option[Path]]("firefoxPath")
-    } yield ChessCommand(title, commandNames, shortcuts, chessInterface, firefoxPath)
+      title        <- config.getZIO("title", "Chess Analysis")
+      commandNames <- commandNames(config)
+      shortcuts    <- shortcuts(config)
+      fallback     <- config.getZIO[Option[ChessInterface]]("fallback")
+      siteStatus   <- chessInterface match {
+                      case site: ChessInterface.Custom => ServerStatus.make(site.siteUrl).asSome
+                      case _                           => ZIO.none
+                    }
+      firefoxPath <- config.getZIO[Option[Path]]("firefoxPath")
+    } yield ChessCommand(title, commandNames, shortcuts, chessInterface, fallback, siteStatus, firefoxPath)
 }

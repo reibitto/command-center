@@ -1,8 +1,13 @@
 package commandcenter.command
 
-import commandcenter.command.ChessCommand.ChessInterface.Lichess
+import com.typesafe.config.ConfigFactory
+import commandcenter.{CommandBaseSpec, Sttp}
+import commandcenter.command.ChessCommand.ChessInterface.{ChessCom, Custom, Default, Lichess}
 import commandcenter.CCRuntime.Env
-import commandcenter.CommandBaseSpec
+import sttp.capabilities.zio.ZioStreams
+import sttp.client3.{Identity, RequestT, Response}
+import sttp.model.StatusCode
+import zio.*
 import zio.test.*
 
 import java.net.URI
@@ -12,6 +17,23 @@ object ChessCommandSpec extends CommandBaseSpec {
   // Mirrors how Lichess decodes the PGN path segment.
   private def lichessPgn(uri: URI): String =
     uri.getPath.stripPrefix("/analysis/pgn/").replace('_', ' ')
+
+  private def server(isUp: Boolean): Sttp = new Sttp {
+    def send[T](request: RequestT[Identity, T, ZioStreams]): Task[Response[T]] =
+      if (isUp) ZIO.succeed(Response(().asInstanceOf[T], StatusCode.Ok))
+      else ZIO.fail(new Exception("Connection refused"))
+  }
+
+  /** The titles listed for "chess" while a custom site is up or down. */
+  private def listed(isUp: Boolean)(configs: String*): RIO[Env, Set[String]] =
+    for {
+      commands <- ZIO.foreach(configs.toVector)(c =>
+                    ChessCommand.make(ConfigFactory.parseString(s"""commandNames: ["chess"], $c"""))
+                  )
+      results <- Command
+                   .search(commands, Map.empty, "chess", defaultCommandContext)
+                   .provideSomeEnvironment[Env](_.add(server(isUp)))
+    } yield results.previews.collect { case p: PreviewResult.Some[Unit] => p.source.title }.toSet
 
   def spec: Spec[TestEnvironment & Env, Any] =
     suite("ChessCommandSpec")(
@@ -116,6 +138,78 @@ object ChessCommandSpec extends CommandBaseSpec {
         val pgn = (1 to 600).map(n => s"$n. Nf3 Nf6").mkString(" ") + " *"
 
         assertTrue(Lichess.url(Lichess.parse(pgn)) == Lichess.analysisUrl)
+      },
+      test("a custom site gets the whole PGN or FEN") {
+        val site = Custom(
+          "http://chess.local/board",
+          pgnUrlTemplate = Some("http://chess.local/board?pgn={query}&flip=true"),
+          fenUrlTemplate = Some("http://chess.local/board#fen={query}")
+        )
+        val pgn =
+          """|[White "A & B"]
+             |[Result "1-0"]
+             |
+             |1. f4 {50% of games + more} e5 (1... d5) 2. fxe5 Qh4+ 1-0""".stripMargin
+        val fen = "4k2r/6r1/8/8/8/8/3R4/R3K3 w Qk - 0 1"
+        val pgnUri = URI.create(site.url(site.parse(pgn)))
+        val fenUri = URI.create(site.url(site.parse(fen)))
+
+        assertTrue(
+          pgnUri.getQuery == s"pgn=$pgn&flip=true",
+          pgnUri.getRawQuery.count(_ == '&') == 1,
+          !pgnUri.getRawQuery.contains("+"),
+          pgnUri.getRawFragment == null,
+          fenUri.getFragment == s"fen=$fen",
+          site.url(None) == site.siteUrl,
+          site.copy(pgnUrlTemplate = None).url(site.parse(pgn)) == site.siteUrl
+        )
+      },
+      test("the config names an interface or describes a custom one") {
+        def parsed(config: String) = ChessCommand.make(ConfigFactory.parseString(config))
+
+        for {
+          plain  <- parsed("")
+          named  <- parsed("""chessInterface: "chessCom"""")
+          custom <- parsed(
+                      """|chessInterface: {url: "http://chess.local", pgnUrlTemplate: "http://chess.local?pgn={query}"}
+                         |fallback: "lichess"""".stripMargin
+                    )
+          unknown <- parsed("""chessInterface: "nothing"""").either
+        } yield assertTrue(
+          plain.chessInterface == Default,
+          plain.siteStatus.isEmpty,
+          named.chessInterface == ChessCom,
+          custom.chessInterface == Custom("http://chess.local", Some("http://chess.local?pgn={query}"), None),
+          custom.siteStatus.exists(_.url == "http://chess.local"),
+          custom.fallback.contains(Lichess),
+          unknown.isLeft
+        )
+      },
+      test("a custom site is only listed while it's up or has a fallback") {
+        val configs = List(
+          """title: "lichess", chessInterface: "lichess"""",
+          """title: "custom", chessInterface: {url: "http://chess.local"}""",
+          """title: "with fallback", chessInterface: {url: "http://chess.local"}, fallback: "default""""
+        )
+
+        for {
+          up   <- listed(isUp = true)(configs*)
+          down <- listed(isUp = false)(configs*)
+        } yield assertTrue(up == Set("lichess", "custom", "with fallback"), down == Set("lichess", "with fallback"))
+      },
+      test("the fallback replaces a custom site that's down") {
+        for {
+          command <- ChessCommand.make(
+                       ConfigFactory.parseString("""chessInterface: {url: "http://chess.local"}, fallback: "default"""")
+                     )
+          up <- command.available.provideSomeEnvironment[Env](_.add(server(isUp = true)))
+          // The answer is remembered, so this needs a new command
+          other <- ChessCommand.make(ConfigFactory.empty, command.chessInterface)
+          down  <- other
+                    .copy(fallback = command.fallback)
+                    .available
+                    .provideSomeEnvironment[Env](_.add(server(isUp = false)))
+        } yield assertTrue(up.contains(command.chessInterface), down.contains(Default))
       }
     )
 }
